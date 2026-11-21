@@ -6,7 +6,8 @@
 -- envoi de fichiers, carte d'étudiant), qui reste à lancer séparément. Aucun doublon entre les deux.
 --
 -- 6 blocs indépendants (chacun sa transaction et son retour en arrière) :
---   A. Essai gratuit : carte d'étudiant envoyée ou profession validée (comme le site).
+--   A. Essai gratuit : carte d'étudiant envoyée (si l'interrupteur student_card_required est vrai)
+--      ou profession validée (comme le site).
 --   B. Profil : la date « Activé le » ne se modifie plus depuis le site.
 --   C. Longueur maximale des textes (produits, stands, profils).
 --   D. 5 photos au plus par produit.
@@ -86,9 +87,12 @@ begin
   end if;
 
   -- NOUVEAU : carte envoyée, ou profession du personnel validée, ou administrateur nommé.
+  -- La carte n'est exigée que si public.student_card_required() est vrai (interrupteur en base ;
+  -- toute valeur autre que 'false' = obligatoire : fail-closed). Le personnel garde sa règle.
   if v_profile.student_id_url is null
      and not (v_profile.account_type = 'personnel' and v_profile.verification_status = 'approved')
      and not coalesce((select private.is_admin()), false)
+     and (v_profile.account_type = 'personnel' or public.student_card_required())
   then
     raise exception 'Verification requise avant l''essai gratuit';
   end if;

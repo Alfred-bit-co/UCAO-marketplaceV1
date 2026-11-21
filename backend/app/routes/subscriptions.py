@@ -161,7 +161,7 @@ def _get_authenticated_user(req):
     return {"id": data.get("id"), "email": data.get("email"), "token": access_token}
 
 
-def payment_refusal(profile, is_named_admin=False):
+def payment_refusal(profile, is_named_admin=False, card_required=True):
     """Mêmes règles que le site avant un paiement (le site seul ne suffit pas : l'API est appelable directement).
 
     Renvoie un message à afficher si le compte ne peut pas payer, sinon None.
@@ -169,6 +169,8 @@ def payment_refusal(profile, is_named_admin=False):
     - numéro WhatsApp obligatoire (les acheteurs contactent le vendeur par là) ;
     - vendeur ou propriétaire : renouvellement libre ;
     - sinon : carte d'étudiant envoyée, profession du personnel validée, ou administrateur nommé.
+    card_required vient UNIQUEMENT de _student_card_required() (base, clé service_role), jamais du
+    navigateur. Il ne concerne que les étudiants : le personnel garde sa règle (profession validée).
     """
     if not isinstance(profile, dict) or not profile:
         return "Profil introuvable. Reconnectez-vous, puis réessayez."
@@ -189,7 +191,33 @@ def payment_refusal(profile, is_named_admin=False):
         return None
     if profile.get("account_type") == "personnel":
         return "Votre profession doit d'abord être validée par l'équipe avant de pouvoir vendre."
+    if card_required is False:
+        # Carte d'étudiant facultative (interrupteur student_card_required à false en base).
+        return None
     return "Envoyez d'abord votre carte d'étudiant (page « Vérification ») avant de choisir un palier."
+
+
+def _student_card_required():
+    """Interrupteur en base (RPC student_card_required, clé service_role).
+
+    FAIL-CLOSED : erreur réseau, code HTTP >= 400, réponse illisible ou non booléenne
+    => carte obligatoire (True). Jamais lu depuis la requête du navigateur.
+    """
+    try:
+        response = _call_rpc("student_card_required", {})
+    except requests.RequestException:
+        current_app.logger.exception("Interrupteur student_card_required illisible : carte exigée.")
+        return True
+    if response.status_code >= 400:
+        current_app.logger.error(
+            "Interrupteur student_card_required refusé (%s) : carte exigée.", response.status_code
+        )
+        return True
+    try:
+        value = response.json()
+    except ValueError:
+        return True
+    return value if isinstance(value, bool) else True
 
 
 def _load_payer_profile(user_id):
@@ -289,9 +317,15 @@ def initiate_subscription():
             and payer_profile.get("verification_status") == "approved"
         )
     )
+    # Étudiant sans carte : l'interrupteur en base décide si la carte est exigée (fail-closed).
+    # Le personnel n'est pas concerné. La base n'est interrogée que dans ce cas précis.
+    card_required = True
+    if needs_admin_check and payer_profile.get("account_type") != "personnel":
+        card_required = _student_card_required()
     refusal = payment_refusal(
         payer_profile,
-        is_named_admin=needs_admin_check and _is_named_admin(user["token"]),
+        is_named_admin=needs_admin_check and card_required and _is_named_admin(user["token"]),
+        card_required=card_required,
     )
     if refusal:
         return jsonify({"error": refusal}), 403
