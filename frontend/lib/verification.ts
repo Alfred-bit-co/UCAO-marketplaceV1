@@ -16,7 +16,52 @@ const VERIFICATION_ERRORS: Record<string, string> = {
   "Compte deja verifie": "Votre compte est déjà vérifié.",
   "Profession invalide": "Indiquez votre profession (2 à 80 caractères).",
   "Carte deja envoyee": "Vous avez déjà envoyé une carte d'étudiant : contactez l'administration pour changer de type de compte.",
+  "Carte obligatoire": "La carte d'étudiant est de nouveau obligatoire. Ajoutez sa photo pour continuer.",
 };
+
+/** Message affiché quand la base refuse un envoi sans carte (interrupteur repassé à « obligatoire »). */
+export const CARD_REQUIRED_AGAIN = VERIFICATION_ERRORS["Carte obligatoire"];
+
+/**
+ * Interrupteur en base (private.app_settings, clé « student_card_required »), lu par la RPC
+ * student_card_required(). Dans le navigateur, il ne sert QU'À l'affichage (champ facultatif ou non) :
+ * la vraie barrière est le middleware (côté serveur) et la RPC submit_student_details.
+ * FAIL-CLOSED : erreur, service absent ou valeur non booléenne => carte obligatoire.
+ */
+export async function isStudentCardRequired(): Promise<boolean> {
+  if (!isSupabaseConfigured()) return true;
+  const supabase = createClient();
+  if (!supabase) return true;
+  try {
+    const { data, error } = await supabase.rpc("student_card_required");
+    if (error || typeof data !== "boolean") return true;
+    return data;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Carte facultative : enregistre seulement téléphone, filière et niveau (RPC submit_student_details).
+ * Ne touche jamais au statut de vérification. La base refuse avec « Carte obligatoire » si
+ * l'interrupteur est repassé à true entre-temps.
+ */
+export async function submitStudentDetails(details: { phone?: string; fieldOfStudy: string; studyLevel: string }): Promise<{ error: string | null }> {
+  if (!isSupabaseConfigured()) return { error: "Le service est momentanément indisponible. Réessayez dans quelques minutes." };
+  const supabase = createClient();
+  if (!supabase) return { error: "Le service est momentanément indisponible. Réessayez dans quelques minutes." };
+
+  const { error } = await supabase.rpc("submit_student_details", {
+    p_phone: details.phone || null,
+    p_field_of_study: details.fieldOfStudy,
+    p_study_level: details.studyLevel,
+  });
+  if (error) {
+    console.error("SUPABASE ERROR (submitStudentDetails):", error);
+    return { error: verificationErrorMessage(error.message) };
+  }
+  return { error: null };
+}
 
 function verificationErrorMessage(message: string): string {
   return VERIFICATION_ERRORS[message] ?? "Impossible d'envoyer votre demande. Réessayez plus tard.";

@@ -8,7 +8,7 @@ import { Suspense, useEffect, useState } from "react";
 import { PageHero } from "@/components/page-hero";
 import { PageShell } from "@/components/page-shell";
 import { PageSkeleton } from "@/components/skeletons";
-import { submitStudentVerification } from "@/lib/verification";
+import { CARD_REQUIRED_AGAIN, isStudentCardRequired, submitStudentDetails, submitStudentVerification } from "@/lib/verification";
 import { getCurrentProfile } from "@/lib/users";
 import type { Profile } from "@/lib/types";
 import { validateImageFile } from "@/lib/storage";
@@ -31,11 +31,30 @@ function StudentOnboarding() {
   // Étudiant (carte) ou personnel de l'UCAO (profession), selon le compte.
   const [kind, setKind] = useState<"etudiant" | "personnel">("etudiant");
 
-  useEffect(() => { getCurrentProfile().then((current) => { setProfile(current); setKind(current?.account_type === "personnel" ? "personnel" : "etudiant"); setPhone(current?.phone ?? ""); setFieldOfStudy(current?.field_of_study ?? ""); setStudyLevel(current?.study_level ?? ""); setLoading(false); }); }, []);
+  // Carte obligatoire ? Affichage seulement : la base (submit_student_details) et le middleware décident. true par défaut.
+  const [cardRequired, setCardRequired] = useState(true);
+  useEffect(() => { Promise.all([getCurrentProfile(), isStudentCardRequired()]).then(([current, required]) => { setProfile(current); setCardRequired(required); setKind(current?.account_type === "personnel" ? "personnel" : "etudiant"); setPhone(current?.phone ?? ""); setFieldOfStudy(current?.field_of_study ?? ""); setStudyLevel(current?.study_level ?? ""); setLoading(false); }); }, []);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
   function selectStudentCard(file: File | null) { if (!file) return; const validationError = validateImageFile(file); if (validationError) { setStudentCard(null); setError(validationError); return; } setError(null); setStudentCard(file); setPreview((current) => { if (current) URL.revokeObjectURL(current); return URL.createObjectURL(file); }); }
   async function acceptGoogleTerms() { const supabase = createClient(); if (!profile || !supabase) { setError("Le service est momentanément indisponible. Réessayez dans quelques minutes."); return; } setAcceptingTerms(true); const { error: updateError } = await supabase.from("profiles").update({ cgu_accepted_at: new Date().toISOString() }).eq("id", profile.id); setAcceptingTerms(false); if (updateError) { setError(friendlyError(updateError, "Impossible d'enregistrer votre acceptation des conditions. Réessayez dans quelques instants.")); return; } setProfile({ ...profile, cgu_accepted_at: new Date().toISOString() }); }
-  async function handleSubmit(event: React.FormEvent) { event.preventDefault(); if (!studentCard) { setError("La photo de votre carte d'étudiant est obligatoire."); return; } if (!fieldOfStudy.trim() || !studyLevel.trim()) { setError("La filière et le niveau d'étude sont obligatoires."); return; } setSubmitting(true); setError(null); const result = await submitStudentVerification(studentCard, { phone: phone.trim() || undefined, fieldOfStudy: fieldOfStudy.trim(), studyLevel: studyLevel.trim() }); setSubmitting(false); if (result.error) { setError(result.error); return; } window.location.href = "/devenir-vendeur"; }
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!studentCard && cardRequired) { setError("La photo de votre carte d'étudiant est obligatoire."); return; }
+    if (!fieldOfStudy.trim() || !studyLevel.trim()) { setError("La filière et le niveau d'étude sont obligatoires."); return; }
+    setSubmitting(true);
+    setError(null);
+    const details = { phone: phone.trim() || undefined, fieldOfStudy: fieldOfStudy.trim(), studyLevel: studyLevel.trim() };
+    // Avec une carte : flux habituel. Sans carte (facultative) : téléphone, filière et niveau seulement ;
+    // la base refuse (« Carte obligatoire ») si l'interrupteur est repassé à obligatoire.
+    const result = studentCard ? await submitStudentVerification(studentCard, details) : await submitStudentDetails(details);
+    setSubmitting(false);
+    if (result.error) {
+      if (!studentCard && result.error === CARD_REQUIRED_AGAIN) setCardRequired(true);
+      setError(result.error);
+      return;
+    }
+    window.location.href = "/devenir-vendeur";
+  }
   if (loading) return <PageShell><PageSkeleton /></PageShell>;
   if (!profile) return <PageShell><main className="container-ucao py-[84px] text-center"><p className="mb-4 text-xl font-medium">Connectez-vous pour continuer.</p><Link className="btn btn-primary" href="/login">Se connecter</Link></main></PageShell>;
   const needsGoogleConsent = searchParams.get("oauth") === "google" && !profile.cgu_accepted_at;
@@ -44,7 +63,7 @@ function StudentOnboarding() {
     <PageHero icon={IdCard} eyebrow="Finalisation" title={kind === "personnel" ? "Vos informations professionnelles" : "Vos informations étudiantes"}>Complétez cette unique étape avant de devenir vendeur.</PageHero>
     {kind === "personnel" ? <StaffVerificationForm profile={profile} onSwitch={profile.account_type === "personnel" ? undefined : () => setKind("etudiant")} /> : <>
     {!profile.student_id_url && profile.verification_status !== "approved" && <div className="container-ucao max-w-3xl pt-[42px]"><button className="text-sm font-medium text-ucao-red underline-offset-4 hover:underline" type="button" onClick={() => setKind("personnel")}>Je fais partie du personnel de l&apos;UCAO (pas de carte d&apos;étudiant)</button></div>}
-    <section className="container-ucao max-w-3xl pb-[84px] pt-[42px]"><form className="panel grid gap-5 p-6" onSubmit={handleSubmit}><div><h2 className="text-xl font-medium">Informations obligatoires</h2><p className="mt-1 text-sm text-ucao-muted">La carte est contrôlée en arrière-plan et ne bloque pas votre accès.</p></div>{!profile.phone && <label className="grid gap-2 font-medium">Téléphone<input className="input-field" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+22892982926" required /></label>}<div className="grid gap-5 sm:grid-cols-2"><label className="grid gap-2 font-medium">Filière<input className="input-field" value={fieldOfStudy} onChange={(event) => setFieldOfStudy(event.target.value)} required /></label><label className="grid gap-2 font-medium">Niveau d&apos;étude<input className="input-field" value={studyLevel} onChange={(event) => setStudyLevel(event.target.value)} required /></label></div><label className="grid gap-2 font-medium">Photo de la carte d&apos;étudiant<input className="input-field py-2" type="file" accept="image/*" required onChange={(event) => selectStudentCard(event.target.files?.[0] ?? null)} /><span className="text-sm font-normal text-ucao-muted">Photo nette, recto visible. JPG, PNG, WebP ou AVIF, 5 Mo maximum.</span></label>{preview && <img src={preview} alt="Aperçu de la carte d&apos;étudiant" className="max-h-64 rounded-ucao border border-ucao-line object-contain" />}{error && <p className="notice notice-error">{error}</p>}<button className="btn btn-primary w-fit" type="submit" disabled={submitting || !studentCard}><Upload size={18} />{submitting ? "Envoi..." : "Continuer vers devenir vendeur"}</button></form></section>
+    <section className="container-ucao max-w-3xl pb-[84px] pt-[42px]"><form className="panel grid gap-5 p-6" onSubmit={handleSubmit}><div><h2 className="text-xl font-medium">Informations obligatoires</h2><p className="mt-1 text-sm text-ucao-muted">La carte est contrôlée en arrière-plan et ne bloque pas votre accès.</p></div>{!profile.phone && <label className="grid gap-2 font-medium">Téléphone<input className="input-field" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+22892982926" required /></label>}<div className="grid gap-5 sm:grid-cols-2"><label className="grid gap-2 font-medium">Filière<input className="input-field" value={fieldOfStudy} onChange={(event) => setFieldOfStudy(event.target.value)} required /></label><label className="grid gap-2 font-medium">Niveau d&apos;étude<input className="input-field" value={studyLevel} onChange={(event) => setStudyLevel(event.target.value)} required /></label></div><label className="grid gap-2 font-medium">{cardRequired ? "Photo de la carte d'étudiant" : "Photo de la carte d'étudiant (facultatif pour le moment)"}<input className="input-field py-2" type="file" accept="image/*" required={cardRequired} onChange={(event) => selectStudentCard(event.target.files?.[0] ?? null)} /><span className="text-sm font-normal text-ucao-muted">Photo nette, recto visible. JPG, PNG, WebP ou AVIF, 5 Mo maximum.</span></label>{preview && <img src={preview} alt="Aperçu de la carte d&apos;étudiant" className="max-h-64 rounded-ucao border border-ucao-line object-contain" />}{error && <p className="notice notice-error">{error}</p>}<button className="btn btn-primary w-fit" type="submit" disabled={submitting || (cardRequired && !studentCard)}><Upload size={18} />{submitting ? "Envoi..." : "Continuer vers devenir vendeur"}</button></form></section>
     </>}
   </main></PageShell>;
 }
