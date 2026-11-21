@@ -99,13 +99,27 @@ export async function middleware(request: NextRequest) {
     // Personnel de l'UCAO : sa profession doit avoir été VALIDÉE par un administrateur.
     const staffApproved = profile?.account_type === "personnel" && profile?.verification_status === "approved";
     if (isBecomingVendor && role === "ACHETEUR" && !profile?.student_id_url && !staffApproved) {
-      // Un administrateur nommé (un enseignant par exemple) n'a pas de carte d'étudiant à fournir.
-      const { data: namedAdmin } = await supabase.rpc("am_i_admin");
-      if (namedAdmin !== true) {
-        const destination = request.nextUrl.clone();
-        destination.pathname = "/verification-carte";
-        destination.search = "";
-        return NextResponse.redirect(destination);
+      // Carte facultative (cartes 2026-2027 pas encore distribuées) : décidé UNIQUEMENT par la RPC
+      // student_card_required(), lue ici côté serveur. FAIL-CLOSED : erreur ou valeur non booléenne
+      // => carte obligatoire. Le personnel garde sa règle (profession validée), carte ou pas.
+      let cardRequired = true;
+      if (profile?.account_type !== "personnel") {
+        try {
+          const { data: required, error: requiredError } = await supabase.rpc("student_card_required");
+          cardRequired = requiredError || typeof required !== "boolean" ? true : required;
+        } catch {
+          cardRequired = true;
+        }
+      }
+      if (cardRequired) {
+        // Un administrateur nommé (un enseignant par exemple) n'a pas de carte d'étudiant à fournir.
+        const { data: namedAdmin } = await supabase.rpc("am_i_admin");
+        if (namedAdmin !== true) {
+          const destination = request.nextUrl.clone();
+          destination.pathname = "/verification-carte";
+          destination.search = "";
+          return NextResponse.redirect(destination);
+        }
       }
     }
   }

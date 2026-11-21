@@ -12,7 +12,7 @@ import { createClient } from "@/lib/supabase";
 import { STAFF_ACCOUNT_TYPE, getGoogleLoginRedirect, getPostLoginRedirect, safeNextPath, type AccountType } from "@/lib/utils";
 import type { Profile } from "@/lib/types";
 import { validateImageFile } from "@/lib/storage";
-import { submitStudentVerification } from "@/lib/verification";
+import { isStudentCardRequired, submitStudentVerification } from "@/lib/verification";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PHONE_PATTERN = /^\+\d{8,15}$/;
@@ -114,6 +114,8 @@ async function fetchProfileAfterLogin(supabase: NonNullable<ReturnType<typeof cr
     email: user.email ?? data.email ?? "",
     role: data.role,
     phone: data.phone,
+    field_of_study: data.field_of_study,
+    study_level: data.study_level,
     subscription_tier: data.subscription_tier,
     subscription_expires_at: data.subscription_expires_at,
     verification_status: data.verification_status,
@@ -145,6 +147,18 @@ export function AuthForm({ mode, embedded = false }: { mode: "login" | "register
 
   // Change après chaque essai Google : nouveau nonce et bouton réinitialisé.
   const [googleAttempt, setGoogleAttempt] = useState(0);
+  // Carte d'étudiant obligatoire ? Affichage seulement (le middleware décide côté serveur). true par défaut.
+  const [cardRequired, setCardRequired] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    void isStudentCardRequired().then((required) => {
+      if (active) setCardRequired(required);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -205,9 +219,9 @@ export function AuthForm({ mode, embedded = false }: { mode: "login" | "register
     setError(false);
     setMessage("Connexion réussie. Redirection...");
     // Un administrateur nommé n'a pas forcément de carte d'étudiant : pas d'étape « carte » pour lui.
-    const namedAdmin = await amIAdmin();
+    const [namedAdmin, googleCardRequired] = await Promise.all([amIAdmin(), isStudentCardRequired()]);
     // submitting reste vrai pendant la redirection pour éviter un second clic.
-    window.location.href = namedAdmin ? "/admin" : getGoogleLoginRedirect(profile, nextPath);
+    window.location.href = namedAdmin ? "/admin" : getGoogleLoginRedirect(profile, nextPath, googleCardRequired);
   }
 
   function handleGoogleError() {
@@ -262,16 +276,20 @@ export function AuthForm({ mode, embedded = false }: { mode: "login" | "register
           setMessage("Veuillez renseigner votre filière et votre niveau d'étude.");
           return;
         }
-        if (!(studentCard instanceof File) || !studentCard.size) {
+        const cardChosen = studentCard instanceof File && studentCard.size > 0;
+        if (!cardChosen && cardRequired) {
           setError(true);
           setMessage("La photo de votre carte d'étudiant est obligatoire.");
           return;
         }
-        const imageError = validateImageFile(studentCard);
-        if (imageError) {
-          setError(true);
-          setMessage(imageError);
-          return;
+        // Une carte choisie est toujours contrôlée, même quand elle est facultative.
+        if (cardChosen) {
+          const imageError = validateImageFile(studentCard);
+          if (imageError) {
+            setError(true);
+            setMessage(imageError);
+            return;
+          }
         }
       }
       if (!accepted) {
@@ -340,12 +358,17 @@ export function AuthForm({ mode, embedded = false }: { mode: "login" | "register
         window.location.href = "/compte-personnel";
         return;
       }
+      const hasCard = studentCard instanceof File && studentCard.size > 0;
       if (!signUpError && signUpData.session) {
-        const verification = await submitStudentVerification(studentCard as File, { phone, fieldOfStudy, studyLevel });
-        if (verification.error) {
-          setError(true);
-          setMessage(verification.error);
-          return;
+        // Sans carte (facultative) : filière et niveau sont déjà enregistrés à l'inscription
+        // (métadonnées recopiées par la base). Le middleware redemandera la carte si l'interrupteur repasse à « obligatoire ».
+        if (hasCard) {
+          const verification = await submitStudentVerification(studentCard, { phone, fieldOfStudy, studyLevel });
+          if (verification.error) {
+            setError(true);
+            setMessage(verification.error);
+            return;
+          }
         }
         window.location.href = "/devenir-vendeur";
         return;
@@ -357,7 +380,9 @@ export function AuthForm({ mode, embedded = false }: { mode: "login" | "register
           ? friendlyAuthError(signUpError, "signup")
           : staff
             ? "Compte créé. Ouvrez le lien reçu par e-mail pour le confirmer. Votre profession sera ensuite vérifiée par un administrateur."
-            : "Compte créé. Confirmez votre email, connectez-vous puis envoyez votre carte d'étudiant pour activer votre compte.",
+            : hasCard
+              ? "Compte créé. Confirmez votre email, connectez-vous puis envoyez votre carte d'étudiant pour activer votre compte."
+              : "Compte créé. Confirmez votre e-mail puis connectez-vous pour choisir votre palier.",
       );
     } catch {
       setError(true);
@@ -416,7 +441,9 @@ export function AuthForm({ mode, embedded = false }: { mode: "login" | "register
               <span className="grid size-12 shrink-0 place-items-center rounded-full bg-ucao-red-soft text-ucao-red"><GraduationCap size={24} aria-hidden="true" /></span>
               <span>
                 <span className="block font-semibold">Étudiant(e) de l&apos;UCAO-UUT</span>
-                <span className="block text-sm text-ucao-muted dark:text-[#a8b8cc]">La photo de votre carte d&apos;étudiant sera demandée.</span>
+                <span className="block text-sm text-ucao-muted dark:text-[#a8b8cc]">
+                  {cardRequired ? "La photo de votre carte d'étudiant sera demandée." : "La photo de votre carte d'étudiant est facultative pour le moment."}
+                </span>
               </span>
             </button>
             <button
@@ -505,8 +532,8 @@ export function AuthForm({ mode, embedded = false }: { mode: "login" | "register
                   <label className="grid gap-1">Niveau d&apos;étude<input className="input-field" name="study_level" required placeholder="Ex. Licence 2" /></label>
                 </div>
                 <label className="mt-4 grid gap-1">
-                  Photo de la carte d&apos;étudiant
-                  <input className="input-field py-2" name="student_card" type="file" accept="image/jpeg,image/png,image/webp,image/avif" required />
+                  {cardRequired ? "Photo de la carte d'étudiant" : "Photo de la carte d'étudiant (facultatif pour le moment)"}
+                  <input className="input-field py-2" name="student_card" type="file" accept="image/jpeg,image/png,image/webp,image/avif" required={cardRequired} />
                   <span className="text-xs text-ucao-muted dark:text-[#a8b8cc]">Photo nette, recto visible. JPG, PNG, WebP ou AVIF, 5 Mo maximum.</span>
                 </label>
               </>
