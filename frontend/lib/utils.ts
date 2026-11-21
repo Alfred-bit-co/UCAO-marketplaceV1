@@ -100,15 +100,23 @@ const GOOGLE_ONBOARDING_PATH = "/verification-carte?oauth=google";
  * Profil illisible (null) → onboarding, comme l'ancien flux.
  * « Carte envoyée » = student_id_url renseigné (verification_status vaut « pending » par défaut,
  * même sans carte, et ne prouve donc pas l'envoi).
+ * cardRequired = false (carte facultative, valeur lue par isStudentCardRequired) : l'onboarding est terminé
+ * quand téléphone, filière et niveau sont renseignés. Ce n'est qu'une redirection d'affichage :
+ * le middleware revérifie côté serveur avant « Devenir vendeur ».
  */
 export function getGoogleLoginRedirect(
-  profile: Pick<Profile, "role" | "cgu_accepted_at" | "student_id_url"> | null,
+  profile: Pick<Profile, "role" | "cgu_accepted_at" | "student_id_url" | "phone" | "field_of_study" | "study_level"> | null,
   next?: string | null,
+  cardRequired = true,
 ): string {
   if (!profile) return GOOGLE_ONBOARDING_PATH;
   if (profile.role === "ADMIN") return "/admin";
   if (!profile.cgu_accepted_at) return GOOGLE_ONBOARDING_PATH;
-  if (!profile.student_id_url) return GOOGLE_ONBOARDING_PATH;
+  if (cardRequired) {
+    if (!profile.student_id_url) return GOOGLE_ONBOARDING_PATH;
+  } else if (!profile.phone?.trim() || !profile.field_of_study?.trim() || !profile.study_level?.trim()) {
+    return GOOGLE_ONBOARDING_PATH;
+  }
   if (profile.role === "VENDEUR") return "/dashboard";
   return safeNextPath(next) ?? "/products";
 }

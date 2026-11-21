@@ -88,6 +88,29 @@ describe("getGoogleLoginRedirect", () => {
   it("garde le comportement actuel si le profil est illisible", () => {
     expect(getGoogleLoginRedirect(null, "/devenir-vendeur")).toBe("/verification-carte?oauth=google");
   });
+
+  const detailsWithoutCard = {
+    role: "ACHETEUR" as const,
+    cgu_accepted_at: "2026-11-01T00:00:00Z",
+    student_id_url: null,
+    phone: "+22890000000",
+    field_of_study: "Informatique",
+    study_level: "Licence 2",
+  };
+
+  it("carte facultative : un profil complet sans carte n'a plus d'onboarding", () => {
+    expect(getGoogleLoginRedirect(detailsWithoutCard, "/devenir-vendeur", false)).toBe("/devenir-vendeur");
+  });
+
+  it("carte facultative : la filière manquante renvoie vers l'onboarding", () => {
+    expect(getGoogleLoginRedirect({ ...detailsWithoutCard, field_of_study: null }, "/devenir-vendeur", false)).toBe(
+      "/verification-carte?oauth=google",
+    );
+  });
+
+  it("par défaut (carte obligatoire), le même profil sans carte garde l'onboarding", () => {
+    expect(getGoogleLoginRedirect(detailsWithoutCard, "/devenir-vendeur")).toBe("/verification-carte?oauth=google");
+  });
 });
 
 describe("verificationLabel", () => {
