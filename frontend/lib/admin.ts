@@ -2,6 +2,7 @@ import { friendlyError } from "./errors";
 import { createClient, isSupabaseConfigured } from "./supabase";
 import { escapeIlike } from "./utils";
 import type { Profile, SubscriptionTier, UserRole } from "./types";
+import type { AdminUserOverview } from "./admin-users";
 export type MonthlySignup = { month: string; count: number };
 export type RoleCount = { role: UserRole; count: number };
 export type TierCount = { tier: SubscriptionTier; count: number };
@@ -188,4 +189,57 @@ export async function setUserSuspension(userId: string, suspended: boolean): Pro
     return { ok: false, message: friendlyError(error, "Impossible de modifier la suspension du compte pour le moment. Réessayez dans quelques instants.") };
   }
   return { ok: true };
+}
+// ===== Tableau « Utilisateurs » et abonnements offerts (RPC réservées aux administrateurs) =====
+
+export type { AdminUserOverview } from "./admin-users";
+
+/** Tous les comptes avec leur abonnement, leurs paiements et leur inscription (RPC admin_users_overview). */
+export async function getAdminUsersOverview(): Promise<AdminUserOverview[]> {
+  if (!isSupabaseConfigured()) return [];
+  const supabase = createClient();
+  if (!supabase) return [];
+  const { data, error } = await supabase.rpc("admin_users_overview");
+  if (error) {
+    console.error("ADMIN ERROR (getAdminUsersOverview):", error);
+    throw new Error("admin_users_overview");
+  }
+  return (data as AdminUserOverview[] | null) ?? [];
+}
+
+/** Erreurs levées par admin_grant_subscription -> texte lisible. */
+const GRANT_ERRORS: Record<string, string> = {
+  "Reserve aux administrateurs": "Action réservée aux administrateurs.",
+  "Palier invalide": "Choisissez un palier : STANDARD, PREMIUM ou VIP.",
+  "Duree invalide (1 a 90 jours)": "La durée doit être comprise entre 1 et 90 jours.",
+  "Note trop longue": "La note ne doit pas dépasser 200 caractères.",
+  "Profil introuvable": "Ce compte n'existe plus. Rechargez la page.",
+  "Compte suspendu": "Ce compte est suspendu : réactivez-le avant de lui offrir un abonnement.",
+};
+
+/**
+ * Offre (ou prolonge) un abonnement par la RPC admin_grant_subscription. Aucune écriture directe
+ * dans profiles : la base vérifie l'administrateur, le palier, la durée et le compte.
+ */
+export async function grantSubscription(
+  userId: string,
+  tier: SubscriptionTier,
+  days: number,
+  note?: string,
+): Promise<{ expiresAt: string | null; error: string | null }> {
+  if (!isSupabaseConfigured()) return { expiresAt: null, error: "Le service est momentanément indisponible. Réessayez dans quelques minutes." };
+  const supabase = createClient();
+  if (!supabase) return { expiresAt: null, error: "Le service est momentanément indisponible. Réessayez dans quelques minutes." };
+  const { data, error } = await supabase.rpc("admin_grant_subscription", {
+    p_user_id: userId,
+    p_tier: tier,
+    p_days: days,
+    p_note: note?.trim() ? note.trim() : null,
+  });
+  if (error) {
+    console.error("ADMIN ERROR (grantSubscription):", error);
+    const known = Object.entries(GRANT_ERRORS).find(([raw]) => (error.message ?? "").includes(raw));
+    return { expiresAt: null, error: known ? known[1] : friendlyError(error, "Impossible d'offrir cet abonnement pour le moment. Réessayez dans quelques instants.") };
+  }
+  return { expiresAt: typeof data === "string" ? data : null, error: null };
 }
