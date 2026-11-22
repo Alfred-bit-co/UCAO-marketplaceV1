@@ -2,10 +2,7 @@
 import {
   CalendarDays,
   Check,
-  CheckCircle2,
   LayoutDashboard,
-  Lock,
-  Search,
   Shield,
   ShieldCheck,
   Trash2,
@@ -22,15 +19,17 @@ import { Stars } from "@/components/testimonials";
 import {
   deleteUserAccount,
   getAdminStats,
+  getAdminUsersOverview,
   getMonthlyUserSignups,
   getProductPublishByMonth,
   getSubscriptionTierDistribution,
   getUsersByRole,
   getVendorSignupsByMonth,
-  searchProfiles,
   setUserSuspension,
 } from "@/lib/admin";
 import type { AdminStats } from "@/lib/admin";
+import { expiresWithin, totalCollected, type AdminUserOverview } from "@/lib/admin-users";
+import { AdminUsersTable, type ManagedUser } from "@/components/admin-users-table";
 import { AdminClubs } from "@/components/admin-clubs";
 import { AdminTeam } from "@/components/admin-team";
 import { amIAdmin } from "@/lib/admin-team";
@@ -39,7 +38,6 @@ import type { PlatformReview } from "@/lib/reviews";
 import { deleteStandForAdmin, getAllStandsForAdmin, updateStandStatus } from "@/lib/stands";
 import { getPendingVerifications, getStudentIdSignedUrl, setVerificationStatus } from "@/lib/verification";
 import type { Profile, Stand } from "@/lib/types";
-import { roleLabel } from "@/lib/utils";
 import { getCurrentProfile } from "@/lib/users";
 import { AdminVerifications } from "@/components/admin-verifications";
 import { getDuplicateFlags } from "@/lib/trial";
@@ -47,10 +45,14 @@ import type { DuplicateFlag } from "@/lib/trial";
 function initials(name: string) {
   return name.split(" ").filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "A";
 }
-function Kpi({ label, value, hint, tone }: { label: string; value: number; hint: string; tone: "navy" | "red" | "green" | "gold" }) {
+function Kpi({ label, value, hint, tone, suffix }: { label: string; value: number; hint: string; tone: "navy" | "red" | "green" | "gold"; suffix?: string }) {
   const styles = { navy: "bg-ucao-navy-soft text-ucao-navy", red: "bg-ucao-red-soft text-ucao-red", green: "bg-ucao-success-soft text-ucao-success", gold: "bg-[#f6e8eb] text-ucao-red" };
-  return <article className="panel p-5"><div className="flex items-start justify-between gap-3"><span className={`grid size-10 place-items-center rounded-ucao ${styles[tone]}`}><LayoutDashboard size={18} /></span><span className="text-xs font-bold uppercase tracking-wide text-ucao-muted">Admin</span></div><p className="mt-5 text-sm font-medium text-ucao-muted">{label}</p><p className="mt-1 text-3xl font-bold">{value.toLocaleString("fr-FR")}</p><p className="mt-1 text-xs font-medium text-ucao-muted">{hint}</p></article>;
+  return <article className="panel p-5"><div className="flex items-start justify-between gap-3"><span className={`grid size-10 place-items-center rounded-ucao ${styles[tone]}`}><LayoutDashboard size={18} /></span><span className="text-xs font-bold uppercase tracking-wide text-ucao-muted">Admin</span></div><p className="mt-5 text-sm font-medium text-ucao-muted">{label}</p><p className="mt-1 text-3xl font-bold">{value.toLocaleString("fr-FR")}{suffix && <span className="ml-1.5 text-base font-semibold text-ucao-muted">{suffix}</span>}</p><p className="mt-1 text-xs font-medium text-ucao-muted">{hint}</p></article>;
 }
+// Messages de confirmation (affichés en vert, pas en rouge).
+const SUCCESS_PREFIXES = ["Le compte", "Abonnement offert"];
+// La photo n'est affichée que pour le compte d'Alfred ; les autres administrateurs gardent leurs initiales.
+const OWNER_PHOTO_EMAIL = "alfredayitou@gmail.com";
 export default function AdminPage() {
   const [me, setMe] = useState<Profile | null>(null);
   // Propriétaire (rôle ADMIN) ou administrateur nommé (permission donnée par la base).
@@ -63,14 +65,13 @@ export default function AdminPage() {
   const [roles, setRoles] = useState<Awaited<ReturnType<typeof getUsersByRole>>>([]);
   const [tiers, setTiers] = useState<Awaited<ReturnType<typeof getSubscriptionTierDistribution>>>([]);
   const [stands, setStands] = useState<Stand[]>([]);
-  const [users, setUsers] = useState<Profile[]>([]);
+  const [users, setUsers] = useState<AdminUserOverview[]>([]);
   const [verifications, setVerifications] = useState<Profile[]>([]);
   const [duplicateFlags, setDuplicateFlags] = useState<Record<string, DuplicateFlag>>({});
   const [reviews, setReviews] = useState<PlatformReview[]>([]);
   const [reviewStats, setReviewStats] = useState({ total: 0, approved: 0, pending: 0, rejected: 0 });
-  const [search, setSearch] = useState("");
   const [actionMessage, setActionMessage] = useState<string | null>(null);
-  const [accountPendingDeletion, setAccountPendingDeletion] = useState<Profile | null>(null);
+  const [accountPendingDeletion, setAccountPendingDeletion] = useState<ManagedUser | null>(null);
   const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
   async function refreshAll() {
     const failed: string[] = [];
@@ -81,7 +82,7 @@ export default function AdminPage() {
       return fallback;
     }
     const [statsR, signupsR, productsR, userSignupsR, rolesR, tiersR, standsR, usersR, verificationsR, reviewsR, reviewStatsR, flagsR] = await Promise.allSettled([
-      getAdminStats(), getVendorSignupsByMonth(), getProductPublishByMonth(), getMonthlyUserSignups(), getUsersByRole(), getSubscriptionTierDistribution(), getAllStandsForAdmin(), searchProfiles(""), getPendingVerifications(), getAllReviewsForAdmin(), getReviewStats(), getDuplicateFlags(),
+      getAdminStats(), getVendorSignupsByMonth(), getProductPublishByMonth(), getMonthlyUserSignups(), getUsersByRole(), getSubscriptionTierDistribution(), getAllStandsForAdmin(), getAdminUsersOverview(), getPendingVerifications(), getAllReviewsForAdmin(), getReviewStats(), getDuplicateFlags(),
     ]);
     setStats(pick<AdminStats | null>(statsR, "statistiques", null));
     setSignups(pick(signupsR, "inscriptions vendeurs", []));
@@ -116,50 +117,52 @@ export default function AdminPage() {
       }
     })();
   }, []);
-  useEffect(() => {
-    const timer = window.setTimeout(() => { if (hasAdminAccess) void searchProfiles(search).then(setUsers); }, 300);
-    return () => window.clearTimeout(timer);
-  }, [search, hasAdminAccess]);
   async function decideStand(id: string, status: "approved" | "rejected") { setActionMessage(null); if (!await updateStandStatus(id, status)) { setActionMessage("Impossible de mettre à jour ce stand."); return; } await refreshAll(); }
   async function removeStandForAdmin(stand: Stand) { if (!window.confirm(`Supprimer définitivement le stand « ${stand.name} » ?`)) return; setActionMessage(null); const result = await deleteStandForAdmin(String(stand.id)); if (result.error) { setActionMessage(result.error); return; } await refreshAll(); }
   async function decideVerification(id: string, status: "approved" | "rejected", note?: string) { setActionMessage(null); if (!await setVerificationStatus(id, status, note)) { setActionMessage("Impossible de mettre à jour cette vérification."); return; } await refreshAll(); }
   async function viewCard(path: string) { const popup = window.open("about:blank", "_blank"); const result = await getStudentIdSignedUrl(path); if (result.url) { if (popup) popup.location.href = result.url; else window.open(result.url, "_blank", "noopener,noreferrer"); } else { popup?.close(); setActionMessage(result.error || "Impossible d'ouvrir la carte."); } }
   async function decideReview(id: string, status: "approved" | "rejected") { if (!await updateReviewStatus(id, status)) { setActionMessage("Impossible de mettre à jour cet avis."); return; } setReviews((items) => items.map((item) => item.id === id ? { ...item, status } : item)); setReviewStats(await getReviewStats()); }
   async function removeReview(id: string) { if (!window.confirm("Supprimer définitivement cet avis ?")) return; if (!await deleteReviewForAdmin(id)) { setActionMessage("Impossible de supprimer cet avis."); return; } setReviews((items) => items.filter((item) => item.id !== id)); setReviewStats(await getReviewStats()); }
-  async function toggleSuspension(user: Profile) {
+  async function toggleSuspension(user: ManagedUser) {
     const suspend = user.is_active !== false;
+    const name = user.full_name || "ce compte";
     const warning = suspend ? "\n\nLe compte pourra toujours se connecter et naviguer, mais ne pourra plus publier de nouveaux produits ni de nouveaux stands." : "";
-    if (!window.confirm(`${suspend ? "Suspendre" : "Réactiver"} le compte de ${user.full_name} ?${warning}`)) return;
+    if (!window.confirm(`${suspend ? "Suspendre" : "Réactiver"} le compte de ${name} ?${warning}`)) return;
     setActionMessage(null);
     const result = await setUserSuspension(user.id, suspend);
     if (!result.ok) { setActionMessage(result.message || "Impossible de modifier la suspension."); return; }
     setUsers((items) => items.map((item) => (item.id === user.id ? { ...item, is_active: !suspend } : item)));
-    setActionMessage(`Le compte de ${user.full_name} a été ${suspend ? "suspendu" : "réactivé"}.`);
+    setActionMessage(`Le compte de ${name} a été ${suspend ? "suspendu" : "réactivé"}.`);
   }
-  function removeUser(id: string, _name?: string) { void _name; const user = users.find((item) => item.id === id); if (user) { setActionMessage(null); setAccountPendingDeletion(user); } }
-  async function confirmUserDeletion() { if (!accountPendingDeletion) return; setActionMessage(null); setDeletingUserId(accountPendingDeletion.id); const result = await deleteUserAccount(accountPendingDeletion.id); setDeletingUserId(null); if (!result.ok) { setActionMessage(result.message || "Impossible de supprimer ce compte."); return; } const deletedName = accountPendingDeletion.full_name; setUsers((items) => items.filter((item) => item.id !== accountPendingDeletion.id)); setStats((current) => current ? { ...current, totalUsers: Math.max(current.totalUsers - 1, 0) } : current); setAccountPendingDeletion(null); setActionMessage(`Le compte de ${deletedName} a été supprimé.`); }
+  function removeUser(user: ManagedUser) { setActionMessage(null); setAccountPendingDeletion(user); }
+  async function onSubscriptionGranted(message: string) { await refreshAll(); setActionMessage(message); }
+  async function confirmUserDeletion() { if (!accountPendingDeletion) return; setActionMessage(null); setDeletingUserId(accountPendingDeletion.id); const result = await deleteUserAccount(accountPendingDeletion.id); setDeletingUserId(null); if (!result.ok) { setActionMessage(result.message || "Impossible de supprimer ce compte."); return; } const deletedName = accountPendingDeletion.full_name || "ce compte"; setUsers((items) => items.filter((item) => item.id !== accountPendingDeletion.id)); setStats((current) => current ? { ...current, totalUsers: Math.max(current.totalUsers - 1, 0) } : current); setAccountPendingDeletion(null); setActionMessage(`Le compte de ${deletedName} a été supprimé.`); }
   if (loading) return <PageShell><AdminSkeleton /></PageShell>;
   if (!me || !hasAdminAccess) return <PageShell><main className="container-ucao py-24 text-center"><p className="text-xl font-medium">Accès réservé aux administrateurs.</p></main></PageShell>;
   const pendingStands = stands.filter((stand) => stand.status === "pending");
+  const collected = totalCollected(users);
+  const expiringSoon = users.filter((user) => expiresWithin(user, 7)).length;
   return <PageShell>
     <main className="min-h-screen bg-[#f5f7fb] pb-20 dark:bg-[#071426]">
       <section className="relative isolate overflow-hidden bg-[#18245f] pb-28 pt-12 text-white">
         <Image src="/images/admin-hero.jpg" alt="" fill priority sizes="100vw" className="-z-20 object-cover" />
         <div className="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgba(7,20,38,0.72)_0%,rgba(7,20,38,0.5)_60%,rgba(7,20,38,0.68)_100%)]" />
         <div className="container-ucao relative">
-          <div className="flex flex-wrap items-start justify-between gap-6"><div><p className="mb-2 inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-white/65"><Shield size={15} /> Centre de pilotage</p><h1 className="text-[clamp(32px,5vw,52px)] font-bold tracking-tight">Bonjour, {me.full_name.split(" ")[0]}.</h1><p className="mt-2 max-w-xl text-white/72">Suivez la croissance de la marketplace et traitez les actions prioritaires.</p></div><div className="flex items-center gap-3"><Link href="/espace-clubs" className="btn btn-light min-h-11 px-4 text-sm"><UsersRound size={16} aria-hidden="true" /> Gérer les clubs</Link><span className="hidden items-center gap-2 rounded-ucao border border-white/20 bg-white/10 px-4 py-2 text-sm font-medium sm:inline-flex"><CalendarDays size={16} /> Vue du jour</span><span className="grid size-12 place-items-center rounded-full bg-white text-sm font-bold text-ucao-navy shadow-lg">{initials(me.full_name)}</span></div></div>
+          <div className="flex flex-wrap items-start justify-between gap-6"><div><p className="mb-2 inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-white/65"><Shield size={15} /> Centre de pilotage</p><h1 className="text-[clamp(32px,5vw,52px)] font-bold tracking-tight">Bonjour, {me.full_name.split(" ")[0]}.</h1><p className="mt-2 max-w-xl text-white/72">Suivez la croissance de la marketplace et traitez les actions prioritaires.</p></div><div className="flex items-center gap-3"><Link href="/espace-clubs" className="btn btn-light min-h-11 px-4 text-sm"><UsersRound size={16} aria-hidden="true" /> Gérer les clubs</Link><span className="hidden items-center gap-2 rounded-ucao border border-white/20 bg-white/10 px-4 py-2 text-sm font-medium sm:inline-flex"><CalendarDays size={16} /> Vue du jour</span>{me.email === OWNER_PHOTO_EMAIL ? <Image src="/images/alfred.jpg" alt="Alfred AYITOU" width={48} height={48} className="size-12 rounded-full border border-white object-cover shadow-lg" /> : <span className="grid size-12 place-items-center rounded-full bg-white text-sm font-bold text-ucao-navy shadow-lg">{initials(me.full_name)}</span>}</div></div>
           <div className="mt-9 flex flex-wrap items-center justify-between gap-4 rounded-ucao border border-white/15 bg-white/10 p-5 backdrop-blur-sm"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-white/60">État de la plateforme</p><p className="mt-1 text-2xl font-bold">Tout est sous contrôle</p></div><span className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-ucao-success"><ShieldCheck size={15} /> Accès administrateur actif</span></div>
         </div>
       </section>
-      <section className="container-ucao relative z-10 -mt-16 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="container-ucao relative z-10 -mt-16 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {stats && <><Kpi label="Utilisateurs" value={stats.totalUsers} hint="Comptes enregistrés" tone="navy" /><Kpi label="Vendeurs actifs" value={stats.totalVendors} hint="Abonnements actifs" tone="red" /><Kpi label="Produits publiés" value={stats.totalProducts} hint="Dans le catalogue" tone="green" /><Kpi label="À traiter" value={stats.pendingVerifications + stats.pendingStands} hint={`${stats.pendingVerifications} vérification(s) · ${stats.pendingStands} stand(s)`} tone="gold" /></>}
+        <Kpi label="Encaissé" value={collected} suffix="FCFA" hint="Total des abonnements payés" tone="green" />
+        <Kpi label="Expirent ≤ 7 j" value={expiringSoon} hint="Vendeurs à relancer cette semaine" tone="red" />
       </section>
-      {actionMessage && <section className="container-ucao mt-5"><p className={`notice ${actionMessage.startsWith("Le compte") ? "" : "notice-error"}`} role="status">{actionMessage}</p></section>}
+      {actionMessage && <section className="container-ucao mt-5"><p className={`notice ${SUCCESS_PREFIXES.some((prefix) => actionMessage.startsWith(prefix)) ? "" : "notice-error"}`} role="status">{actionMessage}</p></section>}
       {accountPendingDeletion && <div className="fixed inset-0 z-50 grid place-items-center bg-[#071426]/65 p-4" role="dialog" aria-modal="true" aria-labelledby="delete-account-title">
         <div className="panel w-full max-w-md p-6 shadow-2xl">
           <p className="eyebrow text-ucao-red">Action irréversible</p>
           <h2 id="delete-account-title" className="mt-1 text-2xl font-bold">Supprimer ce compte ?</h2>
-          <p className="mt-3 text-sm text-ucao-muted">Le compte de <strong>{accountPendingDeletion.full_name}</strong> et ses données associées seront définitivement supprimés.</p>
+          <p className="mt-3 text-sm text-ucao-muted">Le compte de <strong>{accountPendingDeletion.full_name || "cet utilisateur"}</strong> et ses données associées seront définitivement supprimés.</p>
           <div className="mt-6 flex flex-wrap justify-end gap-3">
             <button className="btn btn-ghost" type="button" onClick={() => setAccountPendingDeletion(null)} disabled={Boolean(deletingUserId)}>Annuler</button>
             <button className="btn bg-ucao-red text-white hover:bg-ucao-red/90" type="button" onClick={confirmUserDeletion} disabled={Boolean(deletingUserId)}>{deletingUserId ? "Suppression..." : "Supprimer définitivement"}</button>
@@ -173,35 +176,7 @@ export default function AdminPage() {
       </section>
       <section className="container-ucao mt-5"><article className="panel p-5 sm:p-6"><div className="mb-4 flex items-center justify-between"><div><p className="eyebrow">Catalogue</p><h2 className="text-2xl font-bold">Gestion des stands</h2></div><span className="text-sm font-medium text-ucao-muted">{stands.length} stand{stands.length > 1 ? "s" : ""}</span></div>{stands.length ? <ul className="max-h-80 space-y-2 overflow-auto pr-1">{stands.map((stand) => <li key={stand.id} className="flex items-center justify-between gap-3 rounded-ucao bg-ucao-soft p-3 dark:bg-[#132238]"><div className="min-w-0"><p className="truncate font-medium">{stand.name}</p><p className="text-xs text-ucao-muted">{stand.seller?.name || "Vendeur UCAO"} · {stand.status === "approved" ? "Validé" : stand.status === "rejected" ? "Rejeté" : "En attente"}</p></div><button className="btn btn-ghost min-h-9 px-3 text-xs text-ucao-red" type="button" onClick={() => removeStandForAdmin(stand)}><Trash2 size={14} /> Supprimer</button></li>)}</ul> : <p className="rounded-ucao bg-ucao-soft p-5 text-sm text-ucao-muted dark:bg-[#132238]">Aucun stand enregistré.</p>}</article></section>
       <section className="container-ucao mt-5">
-        <article className="panel overflow-hidden"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-ucao-line p-5 dark:border-[#263d5c]"><div><p className="eyebrow">Comptes</p><h2 className="text-2xl font-bold">Utilisateurs</h2></div><label className="relative min-w-[230px]"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-ucao-muted" size={16} /><span className="sr-only">Rechercher</span><input className="input-field min-h-10 py-2 pl-9 text-sm" type="search" placeholder="Nom ou email" value={search} onChange={(event) => setSearch(event.target.value)} /></label></div><div className="max-h-[430px] overflow-auto p-3"><ul className="space-y-2">{users.map((user) => (
-            <li key={user.id} className="flex items-center gap-3 rounded-ucao p-3 transition hover:bg-ucao-soft dark:hover:bg-[#132238]">
-              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-ucao-navy text-xs font-bold text-white">{initials(user.full_name)}</span>
-              <div className="min-w-0 flex-1">
-                <p className="flex items-center gap-2 font-medium">
-                  <span className="truncate">{user.full_name}</span>
-                  {user.is_active === false && <span className="shrink-0 rounded-full bg-ucao-red-soft px-2 py-0.5 text-[10px] font-bold uppercase text-ucao-red">Suspendu</span>}
-                  {duplicateFlags[user.id] && <span title={duplicateFlags[user.id].strong ? "Même téléphone, e-mail ou carte qu'un compte plus ancien" : "Même nom, filière et niveau qu'un compte plus ancien"} className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${duplicateFlags[user.id].strong ? "bg-ucao-red-soft text-ucao-red" : "bg-amber-100 text-amber-900 dark:bg-amber-950/40 dark:text-amber-100"}`}>Doublon{duplicateFlags[user.id].strong ? "" : " ?"}</span>}
-                </p>
-                <p className="truncate text-xs text-ucao-muted">{user.email} · {roleLabel(user.role)}</p>
-              </div>
-              {user.id !== me.id && user.role !== "ADMIN" && (
-                <button
-                  className="grid size-9 place-items-center rounded-ucao text-ucao-muted transition hover:bg-ucao-soft hover:text-ucao-red"
-                  type="button"
-                  onClick={() => toggleSuspension(user)}
-                  aria-label={user.is_active === false ? `Réactiver le compte de ${user.full_name}` : `Suspendre le compte de ${user.full_name}`}
-                  title={user.is_active === false ? "Réactiver le compte" : "Suspendre le compte"}
-                >
-                  {user.is_active === false ? <CheckCircle2 size={16} /> : <Lock size={16} />}
-                </button>
-              )}
-              {user.id !== me.id && (
-                <button className="grid size-9 place-items-center rounded-ucao text-ucao-red transition hover:bg-ucao-red-soft" type="button" onClick={() => removeUser(user.id, user.full_name)} aria-label={`Supprimer le compte de ${user.full_name}`} title="Supprimer le compte">
-                  <Trash2 size={16} />
-                </button>
-              )}
-            </li>
-          ))}</ul>{users.length === 0 && <p className="p-4 text-sm font-medium text-ucao-muted">Aucun utilisateur trouvé.</p>}</div></article>
+        <AdminUsersTable users={users} duplicateFlags={duplicateFlags} meId={me.id} onToggleSuspension={toggleSuspension} onDelete={removeUser} onGranted={onSubscriptionGranted} />
       </section>
       {me.role === "ADMIN" && <AdminTeam />}
       <AdminClubs />
