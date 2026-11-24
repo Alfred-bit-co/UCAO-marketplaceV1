@@ -169,3 +169,18 @@ export function estimateGrantExpiry(
 export function isValidGrantDays(days: number): boolean {
   return Number.isInteger(days) && days >= 1 && days <= 90;
 }
+
+/**
+ * « +22893949133 » -> « +228 93 94 91 33 » (indicatif à 3 chiffres + 8 chiffres, Togo, Bénin…).
+ * Les autres formats sont seulement débarrassés des espaces en trop.
+ */
+export function formatPhone(phone: string | null | undefined): string {
+  const raw = (phone ?? "").trim();
+  if (!raw) return "";
+  const digits = raw.replace(/\D/g, "");
+  // Indicatifs 22x (Togo +228, Bénin +229, Burkina +226, Niger +227…) suivis de 8 chiffres.
+  if (raw.startsWith("+") && digits.length === 11 && digits.startsWith("22")) {
+    return `+${digits.slice(0, 3)} ${digits.slice(3).replace(/(\d{2})(?=\d)/g, "$1 ")}`;
+  }
+  return raw.replace(/\s+/g, " ");
+}

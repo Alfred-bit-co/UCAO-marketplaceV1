@@ -5,6 +5,7 @@ import {
   daysUntil,
   estimateGrantExpiry,
   expiresWithin,
+  formatPhone,
   expiryLabel,
   filterUsers,
   isValidGrantDays,
@@ -113,5 +114,18 @@ describe("abonnement offert", () => {
 describe("Encaissé", () => {
   it("additionne total_paid en ignorant les valeurs vides", () => {
     expect(totalCollected([{ total_paid: 500 }, { total_paid: 1500 }, { total_paid: null }])).toBe(2000);
+  });
+});
+
+describe("formatPhone", () => {
+  it("espace les numéros togolais et béninois", () => {
+    expect(formatPhone("+22893949133")).toBe("+228 93 94 91 33");
+    expect(formatPhone("+229 90 12 34 56")).toBe("+229 90 12 34 56");
+  });
+
+  it("laisse les autres formats lisibles", () => {
+    expect(formatPhone("+33612345678")).toBe("+33612345678");
+    expect(formatPhone("  ")).toBe("");
+    expect(formatPhone(null)).toBe("");
   });
 });

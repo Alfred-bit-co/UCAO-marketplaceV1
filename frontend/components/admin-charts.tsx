@@ -15,6 +15,8 @@ import {
   YAxis,
 } from "recharts";
 import type { AdminStats, MonthlySignup, RoleCount, TierCount } from "@/lib/admin";
+import { CARD, SOFT } from "@/components/admin/admin-ui";
+import { cn } from "@/lib/utils";
 
 // The Google Forms-like treatment keeps every chart easy to scan at a glance.
 const PURPLE = "#1e2a6e";
@@ -48,10 +50,10 @@ function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: 
 
 function ChartCard({ title, count, countLabel, children }: { title: string; count: number; countLabel: string; children: React.ReactNode }) {
   return (
-    <article className="panel overflow-hidden p-5 sm:p-6">
-      <h2 className="text-lg font-medium text-[#202124] dark:text-white">{title}</h2>
-      <p className="mt-1 text-sm text-[#3c4043] dark:text-[#c5d0df]">{count.toLocaleString("fr-FR")} {countLabel}</p>
-      <div className="mt-5 h-[290px]">{children}</div>
+    <article className={cn(CARD, "overflow-hidden p-5 sm:p-7")}>
+      <h2 className="text-base font-semibold">{title}</h2>
+      <p className="mt-3 text-4xl font-semibold tracking-tight">{count.toLocaleString("fr-FR")}<span className="ml-2 text-sm font-normal text-ucao-muted dark:text-[#a8b8cc]">{countLabel}</span></p>
+      <div className="mt-5 h-[260px]">{children}</div>
     </article>
   );
 }
@@ -60,12 +62,12 @@ function VerticalBars({ data, valueName }: { data: ChartItem[]; valueName: strin
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={data} margin={{ top: 28, right: 8, left: -18, bottom: 0 }}>
-        <CartesianGrid vertical={false} stroke="#e8eaed" />
-        <XAxis dataKey="name" tick={{ fill: "#3c4043", fontSize: 12 }} axisLine={{ stroke: "#3c4043" }} tickLine={false} />
+        <CartesianGrid vertical={false} stroke="rgba(99,112,131,0.15)" />
+        <XAxis dataKey="name" tick={{ fill: "#8a94a3", fontSize: 12 }} axisLine={false} tickLine={false} />
         <YAxis allowDecimals={false} tick={{ fill: "#5f6368", fontSize: 12 }} axisLine={false} tickLine={false} />
         <Tooltip content={<ChartTooltip />} />
-        <Bar dataKey="value" name={valueName} fill={PURPLE} radius={[2, 2, 0, 0]} maxBarSize={58}>
-          <LabelList dataKey="label" position="top" fill="#202124" fontSize={12} />
+        <Bar dataKey="value" name={valueName} fill={PURPLE} radius={[10, 10, 10, 10]} maxBarSize={34}>
+          <LabelList dataKey="label" position="top" fill="#8a94a3" fontSize={11} />
         </Bar>
       </BarChart>
     </ResponsiveContainer>
@@ -76,12 +78,12 @@ function HorizontalBars({ data, valueName }: { data: ChartItem[]; valueName: str
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={data} layout="vertical" margin={{ top: 4, right: 88, left: 20, bottom: 0 }} barCategoryGap="24%">
-        <CartesianGrid horizontal={false} stroke="#e8eaed" />
+        <CartesianGrid horizontal={false} stroke="rgba(99,112,131,0.15)" />
         <XAxis type="number" allowDecimals={false} tick={{ fill: "#5f6368", fontSize: 12 }} axisLine={{ stroke: "#dadce0" }} tickLine={false} />
         <YAxis type="category" dataKey="name" width={90} tick={{ fill: "#3c4043", fontSize: 12 }} axisLine={false} tickLine={false} />
         <Tooltip content={<ChartTooltip />} />
-        <Bar dataKey="value" name={valueName} fill={PURPLE} radius={[0, 2, 2, 0]} maxBarSize={27}>
-          <LabelList dataKey="label" position="right" fill="#202124" fontSize={12} />
+        <Bar dataKey="value" name={valueName} fill={PURPLE} radius={[0, 10, 10, 0]} maxBarSize={22}>
+          <LabelList dataKey="label" position="right" fill="#8a94a3" fontSize={11} />
         </Bar>
       </BarChart>
     </ResponsiveContainer>
@@ -92,7 +94,7 @@ function DistributionPie({ data }: { data: ChartItem[] }) {
   return (
     <ResponsiveContainer width="100%" height="100%">
       <PieChart>
-        <Pie data={data} dataKey="value" nameKey="name" cx="38%" cy="50%" outerRadius={100} stroke="#fff" strokeWidth={1} labelLine={false} label={({ percent }) => percent && percent >= 0.06 ? `${(percent * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %` : ""}>
+        <Pie data={data} dataKey="value" nameKey="name" cx="38%" cy="50%" innerRadius={58} outerRadius={100} paddingAngle={2} stroke="none" labelLine={false} label={({ percent }) => percent && percent >= 0.06 ? `${(percent * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %` : ""}>
           {data.map((item, index) => <Cell key={item.name} fill={PIE_COLORS[index % PIE_COLORS.length]} />)}
         </Pie>
         <Tooltip content={<ChartTooltip />} />
@@ -129,15 +131,15 @@ export function AdminCharts({ stats, signups, productPublishes, userSignups, rol
         <ChartCard title="Répartition des utilisateurs par rôle" count={stats.totalUsers} countLabel="utilisateurs au total">{hasRoles ? <HorizontalBars data={roleData} valueName="Utilisateurs" /> : <EmptyChart message="Aucun utilisateur." />}</ChartCard>
         <ChartCard title="Répartition des paliers vendeurs" count={stats.totalVendors} countLabel="vendeurs au total">{hasTiers ? <DistributionPie data={tierData} /> : <EmptyChart message="Aucun vendeur abonné." />}</ChartCard>
       </div>
-      <article className="panel p-5 sm:p-6"><h2 className="text-lg font-medium">Modération et avis</h2><div className="mt-5 grid gap-4 sm:grid-cols-3"><Metric label="Avis total" value={stats.totalReviews} /><Metric label="Avis validés" value={stats.approvedReviews} /><Metric label="Stands en attente" value={stats.pendingStands} /></div></article>
+      <article className={cn(CARD, "p-5 sm:p-7")}><h2 className="text-base font-semibold">Modération et avis</h2><div className="mt-5 grid gap-4 sm:grid-cols-3"><Metric label="Avis total" value={stats.totalReviews} /><Metric label="Avis validés" value={stats.approvedReviews} /><Metric label="Stands en attente" value={stats.pendingStands} /></div></article>
     </div>
   );
 }
 
 function EmptyChart({ message }: { message: string }) {
-  return <div className="grid h-full place-items-center rounded-lg border border-dashed border-[#dadce0] text-sm text-ucao-muted dark:border-[#34455e]">{message}</div>;
+  return <div className={cn("grid h-full place-items-center rounded-[20px] text-sm text-ucao-muted", SOFT)}>{message}</div>;
 }
 
 function Metric({ label, value }: { label: string; value: number }) {
-  return <div className="rounded-lg bg-[#f8f9fa] p-4 dark:bg-[#132238]"><p className="text-sm text-ucao-muted">{label}</p><p className="mt-1 text-3xl font-bold">{value.toLocaleString("fr-FR")}</p></div>;
+  return <div className={cn("rounded-[20px] p-4", SOFT)}><p className="text-sm text-ucao-muted">{label}</p><p className="mt-1 text-3xl font-semibold">{value.toLocaleString("fr-FR")}</p></div>;
 }
