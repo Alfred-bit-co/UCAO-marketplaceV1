@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Crown, Lock, MessageCircle, Search, Trash2, X } from "@/lib/icons";
+import { Check, CheckCircle2, Crown, Lock, MessageCircle, Search, Trash2, X } from "@/lib/icons";
+import { Avatar, CARD, Chip, SOFT } from "@/components/admin/admin-ui";
 import { grantSubscription } from "@/lib/admin";
 import {
   USER_FILTERS,
@@ -10,6 +11,7 @@ import {
   estimateGrantExpiry,
   expiryLabel,
   filterUsers,
+  formatPhone,
   isValidGrantDays,
   type AdminUserOverview,
   type UserFilter,
@@ -23,19 +25,20 @@ const TIERS: SubscriptionTier[] = ["STANDARD", "PREMIUM", "VIP"];
 const DURATION_PRESETS = [7, 14, 30];
 const NOTE_MAX = 200;
 
-const BADGE = "inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide";
-const TIER_BADGE: Record<string, string> = {
-  VIP: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
-  PREMIUM: "bg-ucao-red-soft text-ucao-red dark:bg-[#3a171d] dark:text-[#ff9aa0]",
-  STANDARD: "bg-ucao-navy-soft text-ucao-navy dark:bg-[#142b4a] dark:text-white",
+const BADGE = "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium";
+const DOT = "size-1.5 shrink-0 rounded-full";
+const TIER_BADGE: Record<string, { label: string; className: string; dot: string }> = {
+  VIP: { label: "VIP", className: "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300", dot: "bg-amber-500" },
+  PREMIUM: { label: "Premium", className: "bg-ucao-red-soft text-ucao-red dark:bg-[#3a171d] dark:text-[#ff9aa0]", dot: "bg-ucao-red dark:bg-[#ff9aa0]" },
+  STANDARD: { label: "Standard", className: "bg-ucao-navy-soft text-ucao-navy dark:bg-[#142b4a] dark:text-white", dot: "bg-ucao-navy dark:bg-white" },
 };
-const GREY_BADGE = "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300";
-const SOURCE_BADGE: Record<string, { label: string; className: string }> = {
-  paye: { label: "Payé", className: "bg-ucao-success-soft text-ucao-success" },
-  offert: { label: "Offert", className: "bg-violet-100 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300" },
-  essai: { label: "Essai", className: "bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300" },
-  manuel: { label: "Manuel", className: GREY_BADGE },
-  gratuit: { label: "Gratuit", className: "bg-teal-100 text-teal-800 dark:bg-teal-500/15 dark:text-teal-300" },
+const GREY_BADGE = "bg-[#f1ece4] text-ucao-muted dark:bg-white/10 dark:text-slate-300";
+const SOURCE_BADGE: Record<string, { label: string; className: string; dot: string }> = {
+  paye: { label: "Payé", className: "bg-ucao-success-soft text-ucao-success dark:bg-[#12352a]", dot: "bg-ucao-success" },
+  offert: { label: "Offert", className: "bg-violet-50 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300", dot: "bg-violet-500" },
+  essai: { label: "Essai", className: "bg-sky-50 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300", dot: "bg-sky-500" },
+  manuel: { label: "Manuel", className: GREY_BADGE, dot: "bg-slate-400" },
+  gratuit: { label: "Gratuit", className: "bg-teal-50 text-teal-800 dark:bg-teal-500/15 dark:text-teal-300", dot: "bg-teal-500" },
 };
 
 export type ManagedUser = Pick<AdminUserOverview, "id" | "full_name" | "is_active" | "role">;
@@ -48,6 +51,8 @@ type Props = {
   onDelete: (user: ManagedUser) => void;
   /** Appelé après un abonnement offert avec succès (message de confirmation, puis rechargement). */
   onGranted: (message: string) => Promise<void> | void;
+  /** Filtre choisi à l'ouverture (ex. depuis un raccourci du tableau de bord). */
+  initialFilter?: UserFilter;
 };
 
 function displayName(user: Pick<AdminUserOverview, "full_name" | "email">): string {
@@ -55,27 +60,29 @@ function displayName(user: Pick<AdminUserOverview, "full_name" | "email">): stri
 }
 
 function TierBadge({ user }: { user: AdminUserOverview }) {
-  if (user.subscription_tier && TIER_BADGE[user.subscription_tier]) {
-    return <span className={cn(BADGE, TIER_BADGE[user.subscription_tier])}>{user.subscription_tier}</span>;
+  const tier = user.subscription_tier ? TIER_BADGE[user.subscription_tier] : null;
+  if (tier) {
+    return <span className={cn(BADGE, tier.className)}><span className={cn(DOT, tier.dot)} />{tier.label}</span>;
   }
   return <span className={cn(BADGE, GREY_BADGE)}>{user.role === "ADMIN" ? "Admin" : "Acheteur"}</span>;
 }
 
 function SourceBadge({ source }: { source: AdminUserOverview["subscription_source"] }) {
   const badge = source ? SOURCE_BADGE[source] : null;
-  if (!badge) return <span className="text-ucao-muted">—</span>;
-  return <span className={cn(BADGE, badge.className)}>{badge.label}</span>;
+  if (!badge) return <span className="text-ucao-muted/70">—</span>;
+  return <span className={cn(BADGE, badge.className)}><span className={cn(DOT, badge.dot)} />{badge.label}</span>;
 }
 
 function Expiry({ date }: { date: string | null }) {
-  if (!date) return <span className="text-ucao-muted">—</span>;
+  if (!date) return <span className="text-ucao-muted/70">—</span>;
   const days = daysUntil(date);
   const label = expiryLabel(date);
   const expired = days !== null && days <= 0;
+  const urgent = !expired && days !== null && days <= 3;
   return (
-    <span className="whitespace-nowrap">
-      <span className={expired ? "text-ucao-muted" : undefined}>{formatSubscriptionDate(date)}</span>{" "}
-      <span className={cn("text-xs font-semibold", expired ? "text-ucao-muted" : days !== null && days <= 3 ? "text-ucao-red" : "text-ucao-muted")}>
+    <span className="block whitespace-nowrap">
+      <span className={cn("block text-sm", expired ? "text-ucao-muted line-through decoration-ucao-muted/40" : "font-medium")}>{formatSubscriptionDate(date)}</span>
+      <span className={cn("mt-0.5 inline-block text-xs", expired ? "text-ucao-muted" : urgent ? "font-semibold text-ucao-red dark:text-[#ff9aa0]" : "text-ucao-muted dark:text-[#a8b8cc]")}>
         {label}
       </span>
     </span>
@@ -83,19 +90,19 @@ function Expiry({ date }: { date: string | null }) {
 }
 
 function Card({ user }: { user: AdminUserOverview }) {
-  if (user.account_type === "personnel") return <span className="text-ucao-muted" title="Personnel de l'UCAO : pas de carte d'étudiant">—</span>;
+  if (user.account_type === "personnel") return <span className="text-xs text-ucao-muted" title="Personnel de l'UCAO : pas de carte d'étudiant">Personnel</span>;
   return user.has_student_card ? (
-    <span className="font-bold text-ucao-success" title="Carte envoyée">✓</span>
+    <span className="inline-grid size-7 place-items-center rounded-full bg-ucao-success-soft text-ucao-success dark:bg-[#12352a]" title="Carte envoyée" aria-label="Carte envoyée"><Check size={14} /></span>
   ) : (
-    <span className="font-bold text-ucao-red" title="Pas de carte">✗</span>
+    <span className="inline-grid size-7 place-items-center rounded-full bg-ucao-red-soft text-ucao-red dark:bg-[#3a171d] dark:text-[#ff9aa0]" title="Pas de carte" aria-label="Pas de carte"><X size={14} /></span>
   );
 }
 
 function Signup({ user }: { user: AdminUserOverview }) {
   return (
-    <span className="whitespace-nowrap">
-      {user.signup_provider === "google" ? "Google" : "E-mail"}
-      <span className="block text-xs text-ucao-muted">{formatSubscriptionDate(user.created_at)}</span>
+    <span className="block whitespace-nowrap">
+      <span className="block text-sm">{user.signup_provider === "google" ? "Google" : "E-mail"}</span>
+      <span className="mt-0.5 block text-xs text-ucao-muted dark:text-[#a8b8cc]">{formatSubscriptionDate(user.created_at)}</span>
     </span>
   );
 }
@@ -103,30 +110,30 @@ function Signup({ user }: { user: AdminUserOverview }) {
 function StatusBadges({ user, flag }: { user: AdminUserOverview; flag?: DuplicateFlag }) {
   return (
     <>
-      {user.is_active === false && <span className={cn(BADGE, "bg-ucao-red-soft text-ucao-red")}>Suspendu</span>}
+      {user.is_active === false && <span className={cn(BADGE, "bg-ucao-red text-white")}>Suspendu</span>}
       {flag && (
         <span
           title={flag.strong ? "Même téléphone, e-mail ou carte qu'un compte plus ancien" : "Même nom, filière et niveau qu'un compte plus ancien"}
-          className={cn(BADGE, flag.strong ? "bg-ucao-red-soft text-ucao-red" : "bg-amber-100 text-amber-900 dark:bg-amber-950/40 dark:text-amber-100")}
+          className={cn(BADGE, flag.strong ? "bg-ucao-red-soft text-ucao-red dark:bg-[#3a171d] dark:text-[#ff9aa0]" : "bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-100")}
         >
           Doublon{flag.strong ? "" : " ?"}
         </span>
       )}
       {user.abandoned_payment_at && (
         <span
-          className={cn(BADGE, "bg-orange-100 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300")}
+          className={cn(BADGE, "bg-orange-50 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300")}
           title={`Paiement commencé le ${formatSubscriptionDate(user.abandoned_payment_at)}, jamais terminé`}
         >
-          Paiement abandonné
+          <span className={cn(DOT, "bg-orange-500")} />Paiement abandonné
         </span>
       )}
     </>
   );
 }
 
-export function AdminUsersTable({ users, duplicateFlags, meId, onToggleSuspension, onDelete, onGranted }: Props) {
+export function AdminUsersTable({ users, duplicateFlags, meId, onToggleSuspension, onDelete, onGranted, initialFilter = "tous" }: Props) {
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<UserFilter>("tous");
+  const [filter, setFilter] = useState<UserFilter>(initialFilter);
   const [menu, setMenu] = useState<{ user: AdminUserOverview; top: number; right: number } | null>(null);
   const [grantFor, setGrantFor] = useState<AdminUserOverview | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -168,7 +175,7 @@ export function AdminUsersTable({ users, duplicateFlags, meId, onToggleSuspensio
   function actionsButton(user: AdminUserOverview) {
     return (
       <button
-        className="grid size-9 place-items-center rounded-ucao text-lg font-bold leading-none text-ucao-muted transition hover:bg-ucao-soft hover:text-ucao-ink dark:hover:bg-[#1b2d47] dark:hover:text-white"
+        className="grid size-9 place-items-center rounded-full text-lg font-bold leading-none text-ucao-muted transition hover:bg-[#f1ece4] hover:text-ucao-ink dark:hover:bg-white/10 dark:hover:text-white"
         type="button"
         aria-haspopup="menu"
         aria-expanded={menu?.user.id === user.id}
@@ -186,63 +193,59 @@ export function AdminUsersTable({ users, duplicateFlags, meId, onToggleSuspensio
   const canGrant = Boolean(menuUser && menuUser.role !== "ADMIN" && menuUser.id !== meId);
   const canSuspend = Boolean(menuUser && menuUser.id !== meId && menuUser.role !== "ADMIN");
   const canDelete = Boolean(menuUser && menuUser.id !== meId);
-  const menuItem = "flex w-full items-center gap-2.5 rounded-ucao px-3 py-2 text-left text-sm font-medium transition hover:bg-ucao-soft dark:hover:bg-[#1b2d47]";
+  const menuItem = "flex w-full items-center gap-2.5 rounded-[14px] px-3 py-2.5 text-left text-sm font-medium transition hover:bg-[#f5f1ea] dark:hover:bg-white/5";
 
   return (
-    <article className="panel overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ucao-line p-5 dark:border-[#263d5c]">
+    <article className={cn(CARD, "overflow-hidden")}>
+      <div className="flex flex-wrap items-end justify-between gap-4 px-5 pt-6 sm:px-7">
         <div>
-          <p className="eyebrow">Comptes</p>
-          <h2 className="text-2xl font-bold">Utilisateurs</h2>
+          <h2 className="text-xl font-semibold">Utilisateurs</h2>
+          <p className="mt-1 text-sm text-ucao-muted dark:text-[#a8b8cc]">{users.length} compte{users.length > 1 ? "s" : ""} au total</p>
         </div>
-        <label className="relative w-full min-w-[230px] sm:w-auto">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-ucao-muted" size={16} />
+        <label className="relative w-full sm:w-72">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ucao-muted" size={16} />
           <span className="sr-only">Rechercher</span>
-          <input className="input-field min-h-10 py-2 pl-9 text-sm" type="search" placeholder="Nom, e-mail ou téléphone" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <input
+            className="min-h-11 w-full rounded-full border border-black/10 bg-white py-2 pl-10 pr-4 text-sm outline-none transition focus:border-ucao-navy dark:border-white/10 dark:bg-[#132238]"
+            type="search"
+            placeholder="Nom, e-mail ou téléphone"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
         </label>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 border-b border-ucao-line px-5 py-3 dark:border-[#263d5c]">
+      <div className="mt-4 flex items-center gap-1.5 overflow-x-auto px-5 pb-4 [scrollbar-width:none] sm:px-7">
         {USER_FILTERS.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            aria-pressed={filter === item.key}
-            onClick={() => setFilter(item.key)}
-            className={cn(
-              "min-h-8 rounded-full border px-3 text-xs font-semibold transition",
-              filter === item.key
-                ? "border-ucao-red bg-ucao-red text-white"
-                : "border-ucao-line text-ucao-muted hover:border-ucao-red hover:text-ucao-red dark:border-[#263d5c]",
-            )}
-          >
+          <Chip key={item.key} active={filter === item.key} onClick={() => setFilter(item.key)} count={filterUsers(users, item.key, "", duplicateFlags).length}>
             {item.label}
-          </button>
+          </Chip>
         ))}
-        <span className="ml-auto text-xs font-medium text-ucao-muted" aria-live="polite">
+        <span className="ml-auto shrink-0 pl-3 text-xs font-medium text-ucao-muted" aria-live="polite">
           {visible.length} résultat{visible.length > 1 ? "s" : ""}
         </span>
       </div>
 
       {/* Téléphone : une carte par utilisateur */}
-      <ul className="max-h-[560px] space-y-2 overflow-auto p-3 md:hidden">
+      <ul className="max-h-[640px] space-y-2.5 overflow-auto px-3 pb-4 md:hidden">
         {visible.map((user) => (
-          <li key={user.id} className="rounded-ucao border border-ucao-line p-3 dark:border-[#263d5c]">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
+          <li key={user.id} className={cn("rounded-[22px] p-4", SOFT)}>
+            <div className="flex items-start gap-3">
+              <Avatar name={displayName(user)} className="bg-white dark:bg-[#0f2036]" />
+              <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold">{displayName(user)}</p>
                 <p className="truncate text-xs text-ucao-muted">{user.email}</p>
               </div>
               {actionsButton(user)}
             </div>
-            <div className="mt-2 flex flex-wrap gap-1.5">
+            <div className="mt-3 flex flex-wrap gap-1.5">
               <TierBadge user={user} />
               <SourceBadge source={user.subscription_source} />
               <StatusBadges user={user} flag={duplicateFlags[user.id]} />
             </div>
-            <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+            <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-3 rounded-[16px] bg-white p-3 text-sm dark:bg-[#0f2036]">
               <div><dt className="text-xs text-ucao-muted">Expire le</dt><dd><Expiry date={user.subscription_expires_at} /></dd></div>
-              <div><dt className="text-xs text-ucao-muted">Téléphone</dt><dd className="truncate">{user.phone || "—"}</dd></div>
+              <div><dt className="text-xs text-ucao-muted">Téléphone</dt><dd className="truncate">{user.phone ? formatPhone(user.phone) : "—"}</dd></div>
               <div><dt className="text-xs text-ucao-muted">Carte</dt><dd><Card user={user} /></dd></div>
               <div><dt className="text-xs text-ucao-muted">Inscription</dt><dd><Signup user={user} /></dd></div>
             </dl>
@@ -250,48 +253,55 @@ export function AdminUsersTable({ users, duplicateFlags, meId, onToggleSuspensio
         ))}
       </ul>
 
-      {/* Ordinateur : vrai tableau */}
-      <div className="hidden max-h-[560px] overflow-auto md:block">
-        <table className="w-full min-w-[960px] text-left text-sm">
-          <thead className="sticky top-0 z-10 bg-white text-xs uppercase tracking-wide text-ucao-muted dark:bg-[#10233b]">
-            <tr className="border-b border-ucao-line dark:border-[#263d5c]">
-              <th className="px-4 py-3 font-semibold">Nom</th>
-              <th className="px-3 py-3 font-semibold">Palier</th>
-              <th className="px-3 py-3 font-semibold">Expire le</th>
-              <th className="px-3 py-3 font-semibold">Origine</th>
-              <th className="px-3 py-3 font-semibold">Téléphone</th>
-              <th className="px-3 py-3 text-center font-semibold">Carte</th>
-              <th className="px-3 py-3 font-semibold">Inscription</th>
-              <th className="px-3 py-3 text-right font-semibold"><span className="sr-only">Actions</span></th>
+      {/* Ordinateur : tableau */}
+      <div className="hidden max-h-[640px] overflow-auto border-t border-black/[0.05] md:block dark:border-white/[0.06]">
+        <table className="w-full min-w-[980px] text-left text-sm">
+          <thead className="sticky top-0 z-10 bg-white/95 text-[11px] uppercase tracking-[0.08em] text-ucao-muted backdrop-blur dark:bg-[#0f2036]/95">
+            <tr>
+              <th className="py-3.5 pl-7 pr-3 font-medium">Utilisateur</th>
+              <th className="px-3 py-3.5 font-medium">Palier</th>
+              <th className="px-3 py-3.5 font-medium">Expiration</th>
+              <th className="px-3 py-3.5 font-medium">Origine</th>
+              <th className="px-3 py-3.5 font-medium">Téléphone</th>
+              <th className="px-3 py-3.5 text-center font-medium">Carte</th>
+              <th className="px-3 py-3.5 font-medium">Inscription</th>
+              <th className="py-3.5 pl-3 pr-7 text-right font-medium"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="divide-y divide-black/[0.05] dark:divide-white/[0.06]">
             {visible.map((user) => (
-              <tr key={user.id} className="border-b border-ucao-line align-top transition hover:bg-ucao-soft/60 dark:border-[#263d5c] dark:hover:bg-[#132238]">
-                <td className="max-w-[260px] px-4 py-3">
-                  <p className="truncate font-medium">{displayName(user)}</p>
-                  <p className="truncate text-xs text-ucao-muted">{user.email}</p>
-                  <div className="mt-1 flex flex-wrap gap-1"><StatusBadges user={user} flag={duplicateFlags[user.id]} /></div>
+              <tr key={user.id} className={cn("align-middle transition hover:bg-[#faf7f2] dark:hover:bg-white/[0.03]", user.is_active === false && "opacity-70")}>
+                <td className="max-w-[300px] py-4 pl-7 pr-3">
+                  <div className="flex items-center gap-3">
+                    <Avatar name={displayName(user)} />
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold">{displayName(user)}</p>
+                      <p className="truncate text-xs text-ucao-muted dark:text-[#a8b8cc]">{user.email}</p>
+                      {(user.is_active === false || duplicateFlags[user.id] || user.abandoned_payment_at) && (
+                        <div className="mt-1.5 flex flex-wrap gap-1"><StatusBadges user={user} flag={duplicateFlags[user.id]} /></div>
+                      )}
+                    </div>
+                  </div>
                 </td>
-                <td className="px-3 py-3"><TierBadge user={user} /></td>
-                <td className="px-3 py-3"><Expiry date={user.subscription_expires_at} /></td>
-                <td className="px-3 py-3"><SourceBadge source={user.subscription_source} /></td>
-                <td className="whitespace-nowrap px-3 py-3">{user.phone || <span className="text-ucao-muted">—</span>}</td>
-                <td className="px-3 py-3 text-center"><Card user={user} /></td>
-                <td className="px-3 py-3"><Signup user={user} /></td>
-                <td className="px-3 py-3 text-right">{actionsButton(user)}</td>
+                <td className="px-3 py-4"><TierBadge user={user} /></td>
+                <td className="px-3 py-4"><Expiry date={user.subscription_expires_at} /></td>
+                <td className="px-3 py-4"><SourceBadge source={user.subscription_source} /></td>
+                <td className="whitespace-nowrap px-3 py-4 tabular-nums">{user.phone ? formatPhone(user.phone) : <span className="text-ucao-muted/70">—</span>}</td>
+                <td className="px-3 py-4 text-center"><Card user={user} /></td>
+                <td className="px-3 py-4"><Signup user={user} /></td>
+                <td className="py-4 pl-3 pr-7 text-right">{actionsButton(user)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {visible.length === 0 && <p className="p-5 text-sm font-medium text-ucao-muted">Aucun utilisateur ne correspond.</p>}
+      {visible.length === 0 && <p className="px-7 pb-7 text-sm font-medium text-ucao-muted">Aucun utilisateur ne correspond.</p>}
 
       {menu && menuUser && (
         <div
           ref={menuRef}
           role="menu"
-          className="fixed z-50 w-60 rounded-ucao border border-ucao-line bg-white p-1.5 shadow-2xl dark:border-[#263d5c] dark:bg-[#10233b]"
+          className="fixed z-50 w-64 rounded-[20px] border border-black/[0.06] bg-white p-1.5 shadow-[0_24px_48px_-20px_rgba(30,42,110,0.45)] dark:border-white/10 dark:bg-[#0f2036]"
           style={{ top: menu.top, right: menu.right }}
         >
           {canGrant && (

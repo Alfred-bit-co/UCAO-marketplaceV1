@@ -120,6 +120,11 @@
     @apply overflow-hidden rounded-ucao border border-ucao-line bg-white shadow-card dark:border-[#263d5c] dark:bg-[#10233b];
   }
 
+  /* Centre de pilotage : les anciennes cartes « panel » prennent le style arrondi des nouvelles. */
+  .admin-pilotage .panel {
+    @apply rounded-[28px] border-black/[0.05] shadow-[0_1px_2px_rgba(30,42,110,0.04),0_18px_40px_-28px_rgba(30,42,110,0.35)] dark:border-white/[0.06] dark:bg-[#0f2036];
+  }
+
   /* Champs de formulaire : survol et focus visibles, avec un halo doux plutôt qu'un contour brutal. */
   .input-field,
   .textarea-field,
