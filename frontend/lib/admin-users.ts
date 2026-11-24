@@ -22,7 +22,7 @@ export type AdminUserOverview = {
   account_type: string | null;
   signup_provider: "google" | "email" | string | null;
   created_at: string;
-  subscription_source: "paye" | "offert" | "essai" | "manuel" | null;
+  subscription_source: "paye" | "offert" | "essai" | "manuel" | "gratuit" | null;
   last_paid_at: string | null;
   /** Total payé, en FCFA. */
   total_paid: number | null;

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { PageHero } from "@/components/page-hero";
 import { PageShell } from "@/components/page-shell";
 import { PageSkeleton } from "@/components/skeletons";
-import { SUBSCRIPTION_PLANS, formatSubscriptionDate, getMySubscriptionStatus, initiateSubscriptionPayment } from "@/lib/subscriptions";
+import { SUBSCRIPTION_PLANS, claimFreeStandard, formatSubscriptionDate, getMySubscriptionStatus, initiateSubscriptionPayment } from "@/lib/subscriptions";
 import type { SubscriptionStatus } from "@/lib/subscriptions";
 import { TRIAL_DURATIONS, getTrialStatus, startTrial } from "@/lib/trial";
 import type { TrialStatus } from "@/lib/trial";
@@ -119,6 +119,24 @@ export default function DevenirVendeurPage() {
     window.location.href = result.paymentUrl;
   }
 
+  // STANDARD gratuit : uniquement la RPC claim_free_standard (jamais le paiement, jamais d'écriture directe).
+  async function handleClaimFree() {
+    setError(null);
+    if (!accepted) {
+      setError("Veuillez accepter les Conditions Générales d'Utilisation avant de continuer.");
+      return;
+    }
+    setLoadingTier("STANDARD");
+    const result = await claimFreeStandard();
+    if (result.error) {
+      setLoadingTier(null);
+      setError(result.error);
+      return;
+    }
+    // Rechargement complet : le middleware doit relire le rôle VENDEUR.
+    window.location.href = "/dashboard";
+  }
+
   async function handleTrial(tier: SubscriptionTier) {
     setError(null);
     if (!accepted) {
@@ -224,25 +242,41 @@ export default function DevenirVendeurPage() {
       currentExpiry &&
       new Date(currentExpiry).getTime() > Date.now(),
   );
+  const currentTier = profile?.role === "VENDEUR" ? currentSubscription?.tier ?? null : null;
+  const isPaidTier = currentTier === "PREMIUM" || currentTier === "VIP";
+  // PREMIUM/VIP encore actif : la base refuserait le STANDARD gratuit (« Abonnement payant deja actif »).
+  const paidActive = isPaidTier && showCurrentPlan;
+  const paidExpired = isPaidTier && Boolean(currentExpiry) && !showCurrentPlan;
 
   return (
     <PageShell>
       <main>
         <PageHero icon={ShieldAlert} eyebrow="Devenir vendeur" title="Choisissez votre palier">
-          Chaque palier est un abonnement mensuel. Paiement par Mobile Money (Moov Money ou Mixx by Yas), via notre prestataire de paiement agréé. Des frais de l&apos;opérateur (environ 4 %) s&apos;ajoutent au prix et sont affichés avant la validation du paiement. Aucun renouvellement automatique : pensez à renouveler chaque mois.
+          Le palier STANDARD est gratuit, renouvelable en un clic tous les 30 jours. PREMIUM et VIP sont des abonnements mensuels payés par Mobile Money (Moov Money ou Mixx by Yas), via notre prestataire de paiement agréé : des frais de l&apos;opérateur (environ 4 %) s&apos;ajoutent au prix et sont affichés avant la validation du paiement. Aucun renouvellement automatique.
         </PageHero>
 
         {showCurrentPlan && (
           <section className="container-ucao pt-[42px]">
             <p className="notice" role="status">
               Votre palier actuel : <strong>{currentSubscription?.tier}</strong>, valable jusqu&apos;au{" "}
-              {formatSubscriptionDate(currentExpiry)}. Choisir le même palier ajoute un mois à la suite.
+              {formatSubscriptionDate(currentExpiry)}.{" "}
+              {currentTier === "STANDARD"
+                ? "Vous pouvez le renouveler gratuitement à tout moment pour 30 jours."
+                : "Choisir le même palier ajoute un mois à la suite."}
+            </p>
+          </section>
+        )}
+
+        {paidExpired && (
+          <section className="container-ucao pt-[42px]">
+            <p className="notice" role="status">
+              Votre abonnement <strong>{currentTier}</strong> a expiré. Continuez gratuitement en STANDARD : vos 5 produits les plus récents restent visibles (1 photo chacun), le reste est conservé et réapparaît dès que vous repassez en PREMIUM ou VIP.
             </p>
           </section>
         )}
 
         {canTrial && (
-          <section className={cn("container-ucao", showCurrentPlan ? "pt-[28px]" : "pt-[42px]")}>
+          <section className={cn("container-ucao", showCurrentPlan || paidExpired ? "pt-[28px]" : "pt-[42px]")}>
             <div className="panel flex items-start gap-3 border-2 border-ucao-success/40 p-5">
               <span className="grid size-10 shrink-0 place-items-center rounded-full bg-green-50 text-ucao-success dark:bg-green-500/10">
                 <Clock3 size={20} />
@@ -258,16 +292,19 @@ export default function DevenirVendeurPage() {
         )}
 
         {trialUsed && (
-          <section className={cn("container-ucao", showCurrentPlan ? "pt-[28px]" : "pt-[42px]")}>
+          <section className={cn("container-ucao", showCurrentPlan || paidExpired ? "pt-[28px]" : "pt-[42px]")}>
             <p className="notice" role="status">Votre essai gratuit a déjà été utilisé. Choisissez un abonnement pour continuer à vendre.</p>
           </section>
         )}
 
-        <section className={cn("container-ucao grid gap-6 pb-[54px] md:grid-cols-3", canTrial || trialUsed || showCurrentPlan ? "pt-[28px]" : "pt-[42px]")}>
+        <section className={cn("container-ucao grid gap-6 pb-[54px] md:grid-cols-3", canTrial || trialUsed || showCurrentPlan || paidExpired ? "pt-[28px]" : "pt-[42px]")}>
           {SUBSCRIPTION_PLANS.map((plan) => {
             const style = TIER_STYLES[plan.tier];
             const trialLabel = TRIAL_DURATIONS[plan.tier].label;
-            const paidButtonClass = canTrial ? "btn-ghost" : style.button === "btn-primary" ? "btn-primary" : style.button;
+            const isFree = plan.price <= 0;
+            // Pas d'essai pour le STANDARD : il est déjà gratuit.
+            const showTrial = canTrial && !isFree;
+            const paidButtonClass = showTrial ? "btn-ghost" : style.button === "btn-primary" ? "btn-primary" : style.button;
             const hasStand = plan.standLimit > 0;
             return (
               <article
@@ -291,16 +328,28 @@ export default function DevenirVendeurPage() {
                     <p className="text-sm text-ucao-muted dark:text-[#a8b8cc]">{TIER_TAGLINES[plan.tier]}</p>
                   </div>
                 </header>
-                <p className="flex items-baseline gap-1.5 px-6 pt-5">
-                  <span className="text-4xl font-bold tracking-tight">{plan.price.toLocaleString("fr-FR")}</span>
-                  <span className="text-base font-semibold">FCFA</span>
-                  <span className="text-sm text-ucao-muted dark:text-[#a8b8cc]">/ mois</span>
-                </p>
-                <p className="px-6 pt-1 text-sm text-ucao-muted dark:text-[#a8b8cc]">
-                  + frais de l&apos;opérateur Mobile Money (≈ 4 %), affichés avant validation
-                </p>
+                {isFree ? (
+                  <>
+                    <p className="flex items-baseline gap-1.5 px-6 pt-5">
+                      <span className="text-4xl font-bold tracking-tight">Gratuit</span>
+                    </p>
+                    <p className="px-6 pt-1 text-sm text-ucao-muted dark:text-[#a8b8cc]">Renouvelable gratuitement en un clic tous les 30 jours</p>
+                  </>
+                ) : (
+                  <>
+                    <p className="flex items-baseline gap-1.5 px-6 pt-5">
+                      <span className="text-4xl font-bold tracking-tight">{plan.price.toLocaleString("fr-FR")}</span>
+                      <span className="text-base font-semibold">FCFA</span>
+                      <span className="text-sm text-ucao-muted dark:text-[#a8b8cc]">/ mois</span>
+                    </p>
+                    <p className="px-6 pt-1 text-sm text-ucao-muted dark:text-[#a8b8cc]">
+                      + frais de l&apos;opérateur Mobile Money (≈ 4 %), affichés avant validation
+                    </p>
+                  </>
+                )}
                 <ul className="mt-5 flex-1 space-y-3 border-t border-ucao-line px-6 pt-5 text-sm dark:border-[#2a3a52]">
                   <PlanFeature variant="yes">{plan.productLimit} produits maximum</PlanFeature>
+                  <PlanFeature variant="yes">Photos par produit : {plan.imageLimit}</PlanFeature>
                   <PlanFeature variant={hasStand ? "yes" : "no"}>
                     {hasStand ? plan.standLimit + " stand" + (plan.standLimit > 1 ? "s" : "") + " maximum" : "Aucun stand"}
                   </PlanFeature>
@@ -309,19 +358,33 @@ export default function DevenirVendeurPage() {
                       Voir les demandes des étudiants
                     </PlanFeature>
                   )}
-                  {canTrial && <PlanFeature variant="trial">Essai gratuit : {trialLabel}</PlanFeature>}
+                  {showTrial && <PlanFeature variant="trial">Essai gratuit : {trialLabel}</PlanFeature>}
                 </ul>
                 <div className="mt-6 grid gap-2 px-6 pb-6">
-                  {canTrial && (
-                    <button type="button" className="btn btn-primary w-full" disabled={busy} onClick={() => handleTrial(plan.tier)}>
-                      {loadingTrialTier === plan.tier ? <Loader2 className="animate-spin" size={18} /> : null}
-                      Essayer gratuitement · {trialLabel}
-                    </button>
+                  {isFree ? (
+                    <>
+                      <button type="button" className={cn("btn w-full", style.button)} disabled={busy || paidActive} onClick={handleClaimFree}>
+                        {loadingTier === plan.tier ? <Loader2 className="animate-spin" size={18} /> : null}
+                        {currentTier === "STANDARD" ? "Renouveler gratuitement" : "Commencer gratuitement"}
+                      </button>
+                      {paidActive && (
+                        <p className="text-center text-sm text-ucao-muted dark:text-[#a8b8cc]">Vous avez déjà un abonnement payant actif</p>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {showTrial && (
+                        <button type="button" className="btn btn-primary w-full" disabled={busy} onClick={() => handleTrial(plan.tier)}>
+                          {loadingTrialTier === plan.tier ? <Loader2 className="animate-spin" size={18} /> : null}
+                          Essayer gratuitement · {trialLabel}
+                        </button>
+                      )}
+                      <button type="button" className={cn("btn w-full", paidButtonClass)} disabled={busy} onClick={() => handleChoose(plan.tier)}>
+                        {loadingTier === plan.tier ? <Loader2 className="animate-spin" size={18} /> : null}
+                        {showTrial ? "S'abonner directement" : "Choisir " + plan.tier}
+                      </button>
+                    </>
                   )}
-                  <button type="button" className={cn("btn w-full", paidButtonClass)} disabled={busy} onClick={() => handleChoose(plan.tier)}>
-                    {loadingTier === plan.tier ? <Loader2 className="animate-spin" size={18} /> : null}
-                    {canTrial ? "S'abonner directement" : "Choisir " + plan.tier}
-                  </button>
                 </div>
               </article>
             );

@@ -35,6 +35,7 @@ const SOURCE_BADGE: Record<string, { label: string; className: string }> = {
   offert: { label: "Offert", className: "bg-violet-100 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300" },
   essai: { label: "Essai", className: "bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300" },
   manuel: { label: "Manuel", className: GREY_BADGE },
+  gratuit: { label: "Gratuit", className: "bg-teal-100 text-teal-800 dark:bg-teal-500/15 dark:text-teal-300" },
 };
 
 export type ManagedUser = Pick<AdminUserOverview, "id" | "full_name" | "is_active" | "role">;

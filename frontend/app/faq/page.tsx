@@ -36,15 +36,15 @@ const FAQ_GROUPS = [
     items: [
       {
         question: "Comment devenir vendeur ?",
-        answer: "Clique sur « Devenir vendeur », ajoute ton numéro WhatsApp (c'est par là que les acheteurs te contactent), choisis un palier (STANDARD, PREMIUM ou VIP), puis paie l'abonnement. Paiement par Mobile Money (Moov Money ou Mixx by Yas), via notre prestataire de paiement agréé. Des frais de l'opérateur (environ 4 %) s'ajoutent au prix et sont affichés avant la validation du paiement.",
+        answer: "Clique sur « Devenir vendeur », ajoute ton numéro WhatsApp (c'est par là que les acheteurs te contactent), puis choisis un palier. Le STANDARD est gratuit et s'active en un clic. PREMIUM et VIP se paient par Mobile Money (Moov Money ou Mixx by Yas), via notre prestataire de paiement agréé : des frais de l'opérateur (environ 4 %) s'ajoutent au prix et sont affichés avant la validation du paiement.",
       },
       {
         question: "Quels sont les abonnements ?",
-        answer: "STANDARD : 500 FCFA par mois, 5 produits. PREMIUM : 1 500 FCFA par mois, 10 produits et 1 stand. VIP : 5 000 FCFA par mois, 30 produits et 5 stands. Les produits des vendeurs VIP apparaissent en premier dans le catalogue, puis ceux des vendeurs PREMIUM, puis STANDARD.",
+        answer: "STANDARD : Gratuit, 5 produits, 1 photo par produit, renouvelable gratuitement en un clic tous les 30 jours. PREMIUM : 1 500 FCFA par mois, 10 produits (5 photos chacun) et 1 stand. VIP : 5 000 FCFA par mois, 30 produits (5 photos chacun) et 5 stands. Les produits des vendeurs VIP apparaissent en premier dans le catalogue, puis ceux des vendeurs PREMIUM, puis STANDARD.",
       },
       {
         question: "Le renouvellement est-il automatique ?",
-        answer: "Non. Le Mobile Money ne permet pas de prélèvement automatique. Tu dois toi-même relancer le paiement chaque mois depuis ton tableau de bord.",
+        answer: "Non. Le STANDARD se renouvelle gratuitement en un clic depuis ton tableau de bord, tous les 30 jours. Pour PREMIUM et VIP, le Mobile Money ne permet pas de prélèvement automatique : tu relances toi-même le paiement chaque mois depuis ton tableau de bord.",
       },
       {
         question: "Que se passe-t-il si je ne renouvelle pas à temps ?",

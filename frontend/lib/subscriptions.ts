@@ -23,6 +23,35 @@ function planFor(tier: SubscriptionTier | null) {
   return SUBSCRIPTION_PLANS.find((plan) => plan.tier === tier) ?? null;
 }
 
+/** Erreurs levées par la RPC claim_free_standard -> texte lisible. */
+const FREE_STANDARD_ERRORS: Record<string, string> = {
+  "Non authentifie": SESSION_EXPIRED,
+  "Profil introuvable": "Profil introuvable. Reconnectez-vous, puis réessayez.",
+  "Un administrateur ne peut pas activer de palier": "Un compte administrateur ne peut pas activer de palier vendeur.",
+  "Compte suspendu": "Votre compte est suspendu : contactez l'équipe (ucaomarketplace2026@gmail.com).",
+  "Telephone requis": "Ajoutez votre numéro WhatsApp avant d'activer le palier.",
+  "Verification requise": "Envoyez d'abord votre carte d'étudiant.",
+  "Abonnement payant deja actif": "Vous avez déjà un abonnement payant actif : il reste valable jusqu'à sa date d'expiration.",
+};
+
+/**
+ * Active (ou renouvelle pour 30 jours) le palier STANDARD gratuit. Passe UNIQUEMENT par la RPC
+ * claim_free_standard : c'est la base qui vérifie le compte, la carte, le téléphone et le palier en cours.
+ */
+export async function claimFreeStandard(): Promise<{ expiresAt: string | null; error: string | null }> {
+  const unavailable = "Le service est momentanément indisponible. Réessayez dans quelques minutes.";
+  if (!isSupabaseConfigured()) return { expiresAt: null, error: unavailable };
+  const supabase = createClient();
+  if (!supabase) return { expiresAt: null, error: unavailable };
+  const { data, error } = await supabase.rpc("claim_free_standard");
+  if (error) {
+    console.error("SUPABASE ERROR (claimFreeStandard):", error);
+    const known = Object.entries(FREE_STANDARD_ERRORS).find(([raw]) => (error.message ?? "").includes(raw));
+    return { expiresAt: null, error: known ? known[1] : "Impossible d'activer le palier gratuit pour le moment. Réessayez dans quelques instants." };
+  }
+  return { expiresAt: typeof data === "string" ? data : null, error: null };
+}
+
 export async function getMySubscriptionStatus(): Promise<SubscriptionStatus | null> {
   if (!isSupabaseConfigured()) return null;
   const supabase = createClient();

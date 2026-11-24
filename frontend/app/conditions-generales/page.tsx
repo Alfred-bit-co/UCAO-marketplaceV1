@@ -27,7 +27,7 @@ export default function ConditionsGeneralesPage() {
           <div className="panel p-6">
             <h2 className="mb-3 text-xl font-medium">2. Abonnement vendeur</h2>
             <p className="mb-4 text-ucao-muted dark:text-[#a8b8cc]">
-              Publier des produits ou ouvrir un stand nécessite un abonnement mensuel payant, quel que soit le palier choisi :
+              Publier des produits nécessite un palier vendeur. Le palier STANDARD est gratuit, sans engagement ; PREMIUM et VIP sont des abonnements mensuels payants :
             </p>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[480px] border-collapse text-sm">
@@ -36,20 +36,23 @@ export default function ConditionsGeneralesPage() {
                     <th className="border-b border-ucao-line p-2.5 text-left dark:border-[#2a3a52]">Palier</th>
                     <th className="border-b border-ucao-line p-2.5 text-left dark:border-[#2a3a52]">Prix / mois</th>
                     <th className="border-b border-ucao-line p-2.5 text-left dark:border-[#2a3a52]">Produits max</th>
+                    <th className="border-b border-ucao-line p-2.5 text-left dark:border-[#2a3a52]">Photos par produit</th>
                     <th className="border-b border-ucao-line p-2.5 text-left dark:border-[#2a3a52]">Stands max</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
                     <td className="border-b border-ucao-line p-2.5 dark:border-[#2a3a52]">STANDARD</td>
-                    <td className="border-b border-ucao-line p-2.5 dark:border-[#2a3a52]">500 FCFA</td>
+                    <td className="border-b border-ucao-line p-2.5 dark:border-[#2a3a52]">Gratuit</td>
                     <td className="border-b border-ucao-line p-2.5 dark:border-[#2a3a52]">5</td>
+                    <td className="border-b border-ucao-line p-2.5 dark:border-[#2a3a52]">1</td>
                     <td className="border-b border-ucao-line p-2.5 dark:border-[#2a3a52]">0</td>
                   </tr>
                   <tr>
                     <td className="border-b border-ucao-line p-2.5 dark:border-[#2a3a52]">PREMIUM</td>
                     <td className="border-b border-ucao-line p-2.5 dark:border-[#2a3a52]">1 500 FCFA</td>
                     <td className="border-b border-ucao-line p-2.5 dark:border-[#2a3a52]">10</td>
+                    <td className="border-b border-ucao-line p-2.5 dark:border-[#2a3a52]">5</td>
                     <td className="border-b border-ucao-line p-2.5 dark:border-[#2a3a52]">1</td>
                   </tr>
                   <tr>
@@ -57,12 +60,16 @@ export default function ConditionsGeneralesPage() {
                     <td className="p-2.5">5 000 FCFA</td>
                     <td className="p-2.5">30</td>
                     <td className="p-2.5">5</td>
+                    <td className="p-2.5">5</td>
                   </tr>
                 </tbody>
               </table>
             </div>
             <p className="mt-4 text-ucao-muted dark:text-[#a8b8cc]">
-              Paiement par Mobile Money (Moov Money ou Mixx by Yas), via notre prestataire de paiement agréé. Des frais de l&apos;opérateur (environ 4 %) s&apos;ajoutent au prix et sont affichés avant la validation du paiement. <strong>Le renouvellement n&apos;est pas automatique</strong> : le Mobile Money ne permettant pas de prélèvement récurrent, chaque vendeur doit relancer lui-même son paiement chaque mois.
+              Le palier STANDARD est valable 30 jours et se renouvelle gratuitement en un clic depuis le tableau de bord ; il n&apos;affiche qu&apos;une photo par produit. Si un vendeur dépasse les limites de son palier, seuls ses produits les plus récents restent visibles au public : rien n&apos;est supprimé. UCAO Marketplace peut faire évoluer ses offres et leurs conditions.
+            </p>
+            <p className="mt-4 text-ucao-muted dark:text-[#a8b8cc]">
+              PREMIUM et VIP : paiement par Mobile Money (Moov Money ou Mixx by Yas), via notre prestataire de paiement agréé. Des frais de l&apos;opérateur (environ 4 %) s&apos;ajoutent au prix et sont affichés avant la validation du paiement. <strong>Le renouvellement n&apos;est pas automatique</strong> : le Mobile Money ne permettant pas de prélèvement récurrent, chaque vendeur PREMIUM ou VIP doit relancer lui-même son paiement chaque mois.
             </p>
           </div>
 
