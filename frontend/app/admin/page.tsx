@@ -6,6 +6,8 @@ import {
   Clock3,
   Crown,
   ExternalLink,
+  Eye,
+  EyeOff,
   Globe2,
   HandCoins,
   IdCard,
@@ -82,6 +84,8 @@ const OWNER_PHOTO_EMAIL = "alfredayitou@gmail.com";
 const POLL_MS = 30_000;
 const SAFETY_POLL_MS = 120_000;
 const HISTORY_PAGE = 200;
+const HIDE_AMOUNTS_KEY = "ucao-admin-hide-amounts";
+const MASKED_AMOUNT = "*****";
 
 const TIER_TILES: { tier: SubscriptionTier; label: string }[] = [
   { tier: "STANDARD", label: "Standard" },
@@ -129,6 +133,28 @@ export default function AdminPage() {
   const [loadingMoreHistory, setLoadingMoreHistory] = useState(false);
   const [liveStatus, setLiveStatus] = useState<LiveStatus>("connecting");
   const [lastSync, setLastSync] = useState<Date | null>(null);
+  // Montant encaissé masqué (« ***** ») : préférence gardée dans ce navigateur seulement.
+  const [hideAmounts, setHideAmounts] = useState(false);
+
+  useEffect(() => {
+    try {
+      setHideAmounts(window.localStorage.getItem(HIDE_AMOUNTS_KEY) === "1");
+    } catch {
+      // Stockage indisponible (navigation privée…) : montant affiché.
+    }
+  }, []);
+
+  function toggleHideAmounts() {
+    setHideAmounts((current) => {
+      const next = !current;
+      try {
+        window.localStorage.setItem(HIDE_AMOUNTS_KEY, next ? "1" : "0");
+      } catch {
+        // Préférence non mémorisée : elle s'applique quand même jusqu'au rechargement.
+      }
+      return next;
+    });
+  }
   const refreshTimer = useRef<number | null>(null);
 
   const refreshAll = useCallback(async (silent = false) => {
@@ -393,9 +419,24 @@ export default function AdminPage() {
                     <p className="mt-1 text-xs text-ucao-muted dark:text-[#a8b8cc]">{kpis.expiringSoon} expire{kpis.expiringSoon > 1 ? "nt" : ""} sous 7 j</p>
                   </div>
                   <div className="pl-4">
-                    <dt className="text-xs text-ucao-muted dark:text-[#a8b8cc]">Encaissé</dt>
-                    <dd className="mt-2 text-3xl font-semibold">{kpis.collected.toLocaleString("fr-FR")}<span className="ml-1 text-sm font-medium text-ucao-muted">FCFA</span></dd>
-                    {kpis.collectedDelta !== null ? <Delta value={kpis.collectedDelta} hint={`${formatFcfa(kpis.collected30)} sur 30 j`} /> : <p className="mt-1 text-xs text-ucao-muted dark:text-[#a8b8cc]">depuis le lancement</p>}
+                    <dt className="flex items-center gap-1.5 text-xs text-ucao-muted dark:text-[#a8b8cc]">
+                      Encaissé
+                      <button
+                        type="button"
+                        onClick={toggleHideAmounts}
+                        className="grid size-6 place-items-center rounded-full text-ucao-muted transition hover:bg-[#ece4d8] hover:text-ucao-ink dark:hover:bg-white/10 dark:hover:text-white"
+                        aria-pressed={hideAmounts}
+                        aria-label={hideAmounts ? "Afficher le montant encaissé" : "Masquer le montant encaissé"}
+                        title={hideAmounts ? "Afficher le montant" : "Masquer le montant"}
+                      >
+                        {hideAmounts ? <EyeOff size={14} /> : <Eye size={14} />}
+                      </button>
+                    </dt>
+                    <dd className="mt-2 text-3xl font-semibold">
+                      {hideAmounts ? <span aria-label="Montant masqué">{MASKED_AMOUNT}</span> : kpis.collected.toLocaleString("fr-FR")}
+                      <span className="ml-1 text-sm font-medium text-ucao-muted">FCFA</span>
+                    </dd>
+                    {kpis.collectedDelta !== null ? <Delta value={kpis.collectedDelta} hint={`${hideAmounts ? `${MASKED_AMOUNT} FCFA` : formatFcfa(kpis.collected30)} sur 30 j`} /> : <p className="mt-1 text-xs text-ucao-muted dark:text-[#a8b8cc]">depuis le lancement</p>}
                   </div>
                 </dl>
               </div>
