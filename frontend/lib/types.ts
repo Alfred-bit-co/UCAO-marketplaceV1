@@ -248,15 +248,34 @@ export const TIER_PRIORITY: Record<SubscriptionTier, number> = {
   STANDARD: 3,
 };
 
-// Grille tarifaire (doit rester synchronisée avec les fonctions SQL tier_price / tier_product_limit / tier_stand_limit)
+// Grille tarifaire (doit rester synchronisée avec les fonctions SQL tier_price / tier_product_limit /
+// tier_stand_limit / tier_image_limit). STANDARD est gratuit (price 0) : il s'active par la RPC
+// claim_free_standard, jamais par le paiement.
 export const SUBSCRIPTION_PLANS: {
   tier: SubscriptionTier;
   price: number;
   productLimit: number;
   standLimit: number;
+  /** Photos visibles par produit. */
+  imageLimit: number;
   recommended?: boolean;
 }[] = [
-  { tier: "STANDARD", price: 500, productLimit: 5, standLimit: 0 },
-  { tier: "PREMIUM", price: 1500, productLimit: 10, standLimit: 1, recommended: true },
-  { tier: "VIP", price: 5000, productLimit: 30, standLimit: 5 },
+  { tier: "STANDARD", price: 0, productLimit: 5, standLimit: 0, imageLimit: 1 },
+  { tier: "PREMIUM", price: 1500, productLimit: 10, standLimit: 1, imageLimit: 5, recommended: true },
+  { tier: "VIP", price: 5000, productLimit: 30, standLimit: 5, imageLimit: 5 },
 ];
+
+/** Photos par produit selon le palier (1 en STANDARD ou sans palier, 5 en PREMIUM/VIP). */
+export function getImageLimit(tier: SubscriptionTier | null | undefined): number {
+  return SUBSCRIPTION_PLANS.find((plan) => plan.tier === tier)?.imageLimit ?? 1;
+}
+
+/** Prix affiché : « Gratuit » pour 0, sinon « 1 500 FCFA ». */
+export function formatPlanPrice(price: number): string {
+  return price > 0 ? `${price.toLocaleString("fr-FR")} FCFA` : "Gratuit";
+}
+
+/** Produits au-delà de la limite du palier : la base ne montre au public que les plus récents. */
+export function hiddenProductCount(productCount: number, productLimit: number): number {
+  return Math.max(0, productCount - Math.max(0, productLimit));
+}

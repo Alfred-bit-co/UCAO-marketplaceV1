@@ -7,7 +7,8 @@ from ..security import check_rate_limit, clean_text, client_ip, verify_webhook_s
 
 subscriptions_bp = Blueprint("subscriptions", __name__)
 
-TIER_PRICES = {"STANDARD": 500, "PREMIUM": 1500, "VIP": 5000}
+# STANDARD est gratuit (RPC claim_free_standard) : seuls PREMIUM et VIP passent par FedaPay.
+TIER_PRICES = {"PREMIUM": 1500, "VIP": 5000}
 
 # Statuts FedaPay qui marquent un paiement comme non abouti -> statut en base.
 FAILED_STATUSES = {"declined": "failed", "canceled": "cancelled", "cancelled": "cancelled"}
@@ -289,6 +290,10 @@ def initiate_subscription():
         tier = clean_text(data.get("tier", ""), 20).upper()
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+
+    # STANDARD est gratuit : il s'active par la RPC claim_free_standard depuis le site, jamais par FedaPay.
+    if tier == "STANDARD":
+        return jsonify({"error": "Le palier STANDARD est gratuit : activez-le depuis la page Devenir vendeur."}), 400
 
     if tier not in TIER_PRICES:
         return jsonify({"error": "Palier invalide."}), 400

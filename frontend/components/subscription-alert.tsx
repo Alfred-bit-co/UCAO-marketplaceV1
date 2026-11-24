@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AlertTriangle, Clock3, Lock } from "@/lib/icons";
+import { claimFreeStandard } from "@/lib/subscriptions";
+import type { SubscriptionTier } from "@/lib/types";
 
 /**
  * Bandeau d'alerte avant l'expiration de l'abonnement (ou de l'essai gratuit) d'un vendeur.
@@ -16,6 +18,8 @@ import { AlertTriangle, Clock3, Lock } from "@/lib/icons";
  * Chaque message rappelle les conséquences : produits et stand masqués au public.
  * Pendant un essai gratuit (isTrial), les messages invitent à choisir un abonnement
  * plutôt qu'à "renouveler".
+ * Palier STANDARD (gratuit) : le bouton renouvelle gratuitement en un clic (RPC claim_free_standard).
+ * PREMIUM/VIP : on rappelle qu'il reste possible de continuer gratuitement en STANDARD.
  * Le calcul se base sur Date.now() : la base de données reste la référence réelle
  * (la policy RLS masque les contenus à la seconde où l'abonnement expire).
  */
@@ -38,6 +42,8 @@ type SubscriptionAlertProps = {
   isBlocked: boolean;
   /** Vrai quand la période en cours (ou terminée) est un essai gratuit. */
   isTrial?: boolean;
+  /** Palier en cours (STANDARD = gratuit, renouvelable en un clic). */
+  tier?: SubscriptionTier | null;
   /** Appelé une seule fois quand le compte à rebours atteint zéro (pour recharger le statut). */
   onExpired?: () => void;
 };
@@ -86,7 +92,23 @@ const STYLES: Record<Exclude<AlertLevel, "none">, string> = {
   expired: "border-transparent bg-[#ffe8e8] text-ucao-red dark:bg-[#3a1a1c]",
 };
 
-export function SubscriptionAlert({ expiresAt, isBlocked, isTrial = false, onExpired }: SubscriptionAlertProps) {
+export function SubscriptionAlert({ expiresAt, isBlocked, isTrial = false, tier = null, onExpired }: SubscriptionAlertProps) {
+  const isFree = tier === "STANDARD" && !isTrial;
+  const isPaid = (tier === "PREMIUM" || tier === "VIP") && !isTrial;
+  const [renewing, setRenewing] = useState(false);
+  const [renewError, setRenewError] = useState<string | null>(null);
+
+  async function renewFree() {
+    setRenewing(true);
+    setRenewError(null);
+    const result = await claimFreeStandard();
+    if (result.error) {
+      setRenewing(false);
+      setRenewError(result.error);
+      return;
+    }
+    window.location.reload();
+  }
   const parsed = expiresAt ? new Date(expiresAt).getTime() : Number.NaN;
   const expiresAtMs = Number.isNaN(parsed) ? null : parsed;
 
@@ -144,6 +166,7 @@ export function SubscriptionAlert({ expiresAt, isBlocked, isTrial = false, onExp
       ? new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short" }).format(new Date(expiresAtMs))
       : "";
 
+  const paidHint = isPaid ? " Sans renouvellement, vous pourrez continuer gratuitement en STANDARD." : "";
   let title = "";
   let body: ReactNode = null;
   let icon: ReactNode = null;
@@ -153,18 +176,24 @@ export function SubscriptionAlert({ expiresAt, isBlocked, isTrial = false, onExp
     if (isTrial) {
       title = "Votre essai gratuit se termine bientôt";
       body = `Votre essai gratuit se termine dans ${remaining} (le ${expiryLabel}). Pour garder vos produits et votre stand visibles, choisissez un abonnement avant cette date.`;
+    } else if (isFree) {
+      title = "Votre palier STANDARD arrive à échéance";
+      body = `Votre palier STANDARD expire dans ${remaining} (le ${expiryLabel}). Renouvelez-le gratuitement en un clic pour 30 jours de plus : vos produits restent visibles.`;
     } else {
       title = "Votre abonnement arrive à échéance";
-      body = `Votre abonnement expire dans ${remaining} (le ${expiryLabel}). À l'expiration, vos produits et votre stand seront masqués au public.`;
+      body = `Votre abonnement expire dans ${remaining} (le ${expiryLabel}). À l'expiration, vos produits et votre stand seront masqués au public.${paidHint}`;
     }
   } else if (level === "warning") {
     icon = <Clock3 size={18} className="shrink-0" />;
     if (isTrial) {
       title = "Votre essai gratuit expire bientôt";
       body = `Votre essai se termine dans ${remaining}. Sans abonnement, vos produits et votre stand seront masqués au public. Ils sont conservés et redeviennent visibles dès que vous vous abonnez.`;
+    } else if (isFree) {
+      title = "Votre palier STANDARD expire bientôt";
+      body = `Votre palier STANDARD expire dans ${remaining}. Renouvelez-le gratuitement maintenant, sinon vos produits seront masqués au public (ils restent conservés).`;
     } else {
       title = "Votre abonnement expire bientôt";
-      body = `Votre abonnement expire dans ${remaining}. Sans renouvellement, vos produits et votre stand disparaîtront du catalogue et vos clients ne pourront plus les voir.`;
+      body = `Votre abonnement expire dans ${remaining}. Sans renouvellement, vos produits et votre stand disparaîtront du catalogue et vos clients ne pourront plus les voir.${paidHint}`;
     }
   } else if (level === "critical") {
     icon = <AlertTriangle size={18} className="shrink-0 motion-safe:animate-pulse" />;
@@ -180,7 +209,9 @@ export function SubscriptionAlert({ expiresAt, isBlocked, isTrial = false, onExp
         </span>
         {isTrial
           ? "Choisissez un abonnement maintenant pour que vos produits restent visibles."
-          : "Renouvelez maintenant pour que vos produits restent visibles."}
+          : isFree
+            ? "Renouvelez gratuitement maintenant pour que vos produits restent visibles."
+            : "Renouvelez maintenant pour que vos produits restent visibles."}
       </>
     );
   } else {
@@ -188,9 +219,12 @@ export function SubscriptionAlert({ expiresAt, isBlocked, isTrial = false, onExp
     if (isTrial) {
       title = "Votre essai gratuit est terminé.";
       body = "Vos produits et votre stand sont masqués au public, mais ils sont conservés. Choisissez un abonnement pour les rendre de nouveau visibles.";
+    } else if (isFree) {
+      title = "Votre palier STANDARD a expiré.";
+      body = "Vos produits sont masqués au public, mais ils sont conservés. Renouvelez gratuitement en un clic pour les rendre de nouveau visibles.";
     } else {
       title = "Votre abonnement a expiré.";
-      body = "Vos produits et votre stand sont masqués publiquement. Renouvelez votre abonnement pour les rendre de nouveau visibles.";
+      body = `Vos produits et votre stand sont masqués publiquement. Renouvelez votre abonnement pour les rendre de nouveau visibles.${paidHint}`;
     }
   }
 
@@ -204,10 +238,17 @@ export function SubscriptionAlert({ expiresAt, isBlocked, isTrial = false, onExp
         <div className="min-w-0 flex-1">
           <p className="font-bold">{title}</p>
           <p className="mt-0.5 font-normal opacity-90">{body}</p>
+          {renewError && <p className="mt-1 font-semibold">{renewError}</p>}
         </div>
-        <a className="btn btn-primary ml-auto min-h-9 px-3 text-xs" href="/devenir-vendeur">
-          {isTrial ? "Choisir un abonnement" : "Renouveler"}
-        </a>
+        {isFree ? (
+          <button className="btn btn-primary ml-auto min-h-9 px-3 text-xs" type="button" onClick={renewFree} disabled={renewing}>
+            {renewing ? "Renouvellement..." : "Renouveler gratuitement"}
+          </button>
+        ) : (
+          <a className="btn btn-primary ml-auto min-h-9 px-3 text-xs" href="/devenir-vendeur">
+            {isTrial ? "Choisir un abonnement" : "Renouveler"}
+          </a>
+        )}
       </div>
     </section>
   );

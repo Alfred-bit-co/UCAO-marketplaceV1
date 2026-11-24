@@ -61,7 +61,7 @@ const sellerSteps: Step[] = [
   {
     Icon: Star,
     title: "Choisis ton palier",
-    text: "STANDARD, PREMIUM ou VIP : un abonnement mensuel, sans renouvellement automatique. Paiement par Mobile Money (Moov Money ou Mixx by Yas), via notre prestataire de paiement agréé. Des frais de l'opérateur (environ 4 %) s'ajoutent au prix et sont affichés avant la validation du paiement.",
+    text: "STANDARD : Gratuit (5 produits, 1 photo par produit), renouvelable gratuitement en un clic tous les 30 jours. PREMIUM ou VIP : un abonnement mensuel, sans renouvellement automatique, payé par Mobile Money (Moov Money ou Mixx by Yas) via notre prestataire de paiement agréé. Des frais de l'opérateur (environ 4 %) s'ajoutent au prix et sont affichés avant la validation du paiement.",
   },
   {
     Icon: PackagePlus,

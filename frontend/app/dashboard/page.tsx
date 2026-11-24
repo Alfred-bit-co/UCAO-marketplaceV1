@@ -30,9 +30,9 @@ import { PageShell } from "@/components/page-shell";
 import { DashboardSkeleton } from "@/components/skeletons";
 import { createProduct, deleteProduct, getMyProducts, updateProduct } from "@/lib/products";
 import { createStand, deleteStand, getMyStands, updateMyStand, type StandPayload } from "@/lib/stands";
-import { daysUntilExpiry, formatSubscriptionDate, getMySubscriptionStatus, SUBSCRIPTION_PLANS } from "@/lib/subscriptions";
+import { claimFreeStandard, daysUntilExpiry, formatSubscriptionDate, getMySubscriptionStatus, SUBSCRIPTION_PLANS } from "@/lib/subscriptions";
 import type { SubscriptionStatus } from "@/lib/subscriptions";
-import { PRODUCT_CATEGORIES } from "@/lib/types";
+import { PRODUCT_CATEGORIES, formatPlanPrice, getImageLimit, hiddenProductCount } from "@/lib/types";
 import type { Product, ProductCategory, Profile, Stand } from "@/lib/types";
 import { getCurrentProfile } from "@/lib/users";
 import { useToast } from "@/components/toast-provider";
@@ -73,6 +73,7 @@ export default function DashboardPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [standError, setStandError] = useState<string | null>(null);
   const [productImages, setProductImages] = useState<string[]>([]);
+  const [claimingFree, setClaimingFree] = useState(false);
   const [editingStand, setEditingStand] = useState<Stand | null>(null);
   const [, setCurrentTime] = useState(Date.now());
   async function refreshAll(userId: string) {
@@ -100,12 +101,25 @@ export default function DashboardPage() {
     setProductError(null); setProductSubmitting(true);
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
+    // Palier STANDARD : 1 photo par produit (la base refuse la 2e). Un produit qui en avait plusieurs
+    // (vendeur redescendu de PREMIUM/VIP) ne garde que la première, après confirmation.
+    const imageLimit = getImageLimit(status?.tier);
+    let imageUrls = productImages;
+    if (imageUrls.length > imageLimit) {
+      const confirmed = window.confirm(
+        imageLimit === 1
+          ? "Le palier STANDARD n'affiche qu'une photo par produit : les autres sont conservées dans votre stockage mais retirées de ce produit."
+          : `Votre palier affiche ${imageLimit} photos par produit au maximum : les autres seront retirées de ce produit.`,
+      );
+      if (!confirmed) { setProductSubmitting(false); return; }
+      imageUrls = imageUrls.slice(0, imageLimit);
+    }
     const payload = {
       name: String(form.get("name") || ""),
       category: form.get("category") as ProductCategory,
       price: Number(form.get("price") || 0),
       description: String(form.get("description") || ""),
-      image_urls: productImages,
+      image_urls: imageUrls,
     };
     const result = editingProduct ? await updateProduct(profile.id, String(editingProduct.id), payload) : await createProduct(profile.id, payload);
     setProductSubmitting(false);
@@ -156,6 +170,20 @@ export default function DashboardPage() {
   const standCapacity = Math.max((status?.standLimit ?? 0) - (status?.standCount ?? 0), 0);
   const recentProducts = products.slice(0, 4);
   const isSuspended = profile.is_active === false;
+  const isStandard = status?.tier === "STANDARD";
+  const isPaidTier = status?.tier === "PREMIUM" || status?.tier === "VIP";
+  const imageLimit = getImageLimit(status?.tier);
+  // Renouvellement gratuit proposé à 7 jours ou moins de l'expiration (ou après).
+  const canRenewFree = isStandard && !isSuspended && (Boolean(status?.isBlocked) || (daysLeft !== null && daysLeft <= 7));
+  const canContinueFree = isPaidTier && Boolean(status?.isBlocked) && !isSuspended;
+  const hiddenProducts = status && !status.isBlocked ? hiddenProductCount(status.productCount, status.productLimit) : 0;
+  async function handleClaimFree() {
+    setClaimingFree(true);
+    const result = await claimFreeStandard();
+    if (result.error) { setClaimingFree(false); toast.error("Activation impossible", result.error); return; }
+    // Rechargement complet : le middleware et le tableau de bord relisent le nouveau palier.
+    window.location.reload();
+  }
   return (
     <PageShell>
       <main className="min-h-screen bg-[#f5f7fb] pb-20 dark:bg-[#071426]">
@@ -177,7 +205,7 @@ export default function DashboardPage() {
             <div className="mt-9 grid gap-4 lg:grid-cols-[1.3fr_0.7fr]">
               <article className="rounded-ucao border border-white/15 bg-white p-6 text-ucao-ink shadow-2xl shadow-[#071426]/20 dark:bg-[#10233b] dark:text-white">
                 <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-ucao-muted dark:text-[#9db0c8]">{status?.isTrial ? "Essai gratuit" : "Abonnement actif"}</p><h2 className="mt-2 text-3xl font-bold">{status?.tier ?? "—"}</h2><p className="mt-1 text-sm text-ucao-muted dark:text-[#a8b8cc]">{plan ? (status?.isTrial ? "Essai gratuit, sans paiement" : `${currency(plan.price)} / mois`) : "Aucun palier actif"}</p></div>
+                  <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-ucao-muted dark:text-[#9db0c8]">{status?.isTrial ? "Essai gratuit" : "Abonnement actif"}</p><h2 className="mt-2 text-3xl font-bold">{status?.tier ?? "—"}</h2><p className="mt-1 text-sm text-ucao-muted dark:text-[#a8b8cc]">{plan ? (status?.isTrial ? "Essai gratuit, sans paiement" : plan.price > 0 ? `${currency(plan.price)} / mois` : formatPlanPrice(plan.price)) : "Aucun palier actif"}</p></div>
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-ucao-success-soft px-3 py-1.5 text-xs font-bold text-ucao-success"><CheckCircle2 size={15} /> {isSuspended ? "Suspendu" : status?.isBlocked ? "À renouveler" : "Actif"}</span>
                 </div>
                 <div className="mt-7 grid gap-4 sm:grid-cols-2">
@@ -189,7 +217,11 @@ export default function DashboardPage() {
                   {status?.activatedAt && <p className="flex items-center gap-2"><Clock3 size={15} /> {new Date(status.activatedAt).getTime() > Date.now() ? `Renouvelé : nouvelle période à partir du ${formatSubscriptionDate(status.activatedAt)}` : `Activé le ${formatSubscriptionDate(status.activatedAt)}`}</p>}
                   {status?.expiresAt && <p className="flex items-center gap-2"><Clock3 size={15} /> Expire le {formatSubscriptionDate(status.expiresAt)}{daysLeft !== null ? status.isBlocked ? " (expiré)" : ` — expire dans ${daysLeft} jour${daysLeft > 1 ? "s" : ""}` : ""}</p>}
                 </div>
-                <a className="btn btn-primary mt-5 min-h-10 px-4 text-sm" href="/devenir-vendeur"><RefreshCcw size={16} /> Renouveler / Changer de palier</a>
+                <div className="mt-5 flex flex-wrap gap-2">
+                  {canRenewFree && <button className="btn btn-primary min-h-10 px-4 text-sm" type="button" onClick={handleClaimFree} disabled={claimingFree}><RefreshCcw size={16} /> {claimingFree ? "Renouvellement..." : "Renouveler gratuitement (30 jours)"}</button>}
+                  {canContinueFree && <button className="btn btn-ghost min-h-10 px-4 text-sm" type="button" onClick={handleClaimFree} disabled={claimingFree}>{claimingFree ? "Activation..." : "Continuer gratuitement en STANDARD"}</button>}
+                  <a className={canRenewFree ? "btn btn-ghost min-h-10 px-4 text-sm" : "btn btn-primary min-h-10 px-4 text-sm"} href="/devenir-vendeur"><RefreshCcw size={16} /> Renouveler / Changer de palier</a>
+                </div>
               </article>
               <article className="rounded-ucao bg-ucao-success p-6 text-white shadow-2xl shadow-[#071426]/20">
                 <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-white/70">Action rapide</p><h2 className="mt-2 text-2xl font-bold">Développez votre vitrine</h2></div><BarChart3 size={24} className="text-white/70" /></div>
@@ -237,7 +269,15 @@ export default function DashboardPage() {
             </div>
           </section>
         )}
-        <SubscriptionAlert expiresAt={status?.expiresAt ?? null} isBlocked={Boolean(status?.isBlocked)} isTrial={Boolean(status?.isTrial)} onExpired={() => void refreshAll(profile.id)} />
+        <SubscriptionAlert expiresAt={status?.expiresAt ?? null} isBlocked={Boolean(status?.isBlocked)} isTrial={Boolean(status?.isTrial)} tier={status?.tier ?? null} onExpired={() => void refreshAll(profile.id)} />
+        {hiddenProducts > 0 && (
+          <section className="container-ucao mt-5">
+            <p className="notice" role="status">
+              {hiddenProducts} produit{hiddenProducts > 1 ? "s" : ""} masqué{hiddenProducts > 1 ? "s" : ""} au public : votre palier en affiche {status?.productLimit ?? 0}.{" "}
+              <a className="font-semibold underline" href="/devenir-vendeur">Passez à un palier supérieur</a> pour les rendre visibles.
+            </p>
+          </section>
+        )}
         <section className="container-ucao mt-8 grid gap-5 lg:grid-cols-[1.35fr_0.65fr]">
           <article className="panel p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="eyebrow">Votre activité</p><h2 className="text-2xl font-bold">Derniers produits</h2></div><button className="btn btn-ghost min-h-10 px-3 text-sm" type="button" onClick={() => profile && refreshAll(profile.id)}><RefreshCcw size={15} /> Actualiser</button></div>
@@ -248,7 +288,7 @@ export default function DashboardPage() {
         <section className="container-ucao mt-5 grid gap-5 lg:grid-cols-2">
           <form id="product-form" className="panel scroll-mt-6 p-5 sm:p-6" onSubmit={handleProductSubmit} key={editingProduct ? String(editingProduct.id) : "new"}>
             <div className="mb-5 flex items-start justify-between gap-3"><div><p className="eyebrow">Catalogue</p><h2 className="text-2xl font-bold">{editingProduct ? "Modifier le produit" : "Ajouter un produit"}</h2></div>{editingProduct && <button className="btn btn-ghost min-h-9 px-3 text-sm" type="button" onClick={() => { setEditingProduct(null); setProductImages([]); }}><X size={15} /> Annuler</button>}</div>
-            <div className="grid gap-3"><input className="input-field" name="name" placeholder="Nom du produit" defaultValue={editingProduct?.name ?? ""} maxLength={120} required /><select className="select-field" name="category" defaultValue={editingProduct?.category ?? ""} required><option value="" disabled>Catégorie</option>{PRODUCT_CATEGORIES.filter((category) => category.value !== "tous").map((category) => <option key={category.value} value={category.value}>{category.label}</option>)}</select><input className="input-field" name="price" type="text" inputMode="numeric" pattern="[0-9]+" title="Chiffres uniquement, sans espace ni lettre (ex. 6000)" autoComplete="off" placeholder="Prix en FCFA" defaultValue={editingProduct?.price ?? ""} onInput={(event) => { event.currentTarget.value = event.currentTarget.value.replace(/\D/g, ""); }} required /><ImageUpload folder="products" multiple maxFiles={5} label="Photos du produit" value={productImages} onChange={setProductImages} /><textarea className="textarea-field" name="description" placeholder="Description complète" defaultValue={editingProduct?.description ?? ""} maxLength={3000} required />{productError && <p className="notice notice-error flex items-center gap-2"><AlertTriangle size={16} /> {productError}</p>}{isSuspended && <p className="notice notice-error">Publication désactivée : votre compte est suspendu.</p>}{atProductLimit && <p className="notice">Limite atteinte. <a className="underline" href="/devenir-vendeur">Changer de palier</a></p>}<button className="btn btn-primary" type="submit" disabled={productSubmitting || atProductLimit || isSuspended}><CirclePlus size={18} /> {productSubmitting ? "Enregistrement..." : editingProduct ? "Enregistrer les modifications" : "Publier le produit"}</button></div>
+            <div className="grid gap-3"><input className="input-field" name="name" placeholder="Nom du produit" defaultValue={editingProduct?.name ?? ""} maxLength={120} required /><select className="select-field" name="category" defaultValue={editingProduct?.category ?? ""} required><option value="" disabled>Catégorie</option>{PRODUCT_CATEGORIES.filter((category) => category.value !== "tous").map((category) => <option key={category.value} value={category.value}>{category.label}</option>)}</select><input className="input-field" name="price" type="text" inputMode="numeric" pattern="[0-9]+" title="Chiffres uniquement, sans espace ni lettre (ex. 6000)" autoComplete="off" placeholder="Prix en FCFA" defaultValue={editingProduct?.price ?? ""} onInput={(event) => { event.currentTarget.value = event.currentTarget.value.replace(/\D/g, ""); }} required /><ImageUpload folder="products" multiple={imageLimit > 1} maxFiles={imageLimit} label={imageLimit > 1 ? "Photos du produit" : "Photo du produit"} value={productImages} onChange={setProductImages} />{isStandard && <a className="-mt-1 text-xs font-medium text-ucao-muted underline-offset-4 hover:text-ucao-red hover:underline" href="/devenir-vendeur">🔒 Jusqu&apos;à 5 photos par produit avec PREMIUM</a>}<textarea className="textarea-field" name="description" placeholder="Description complète" defaultValue={editingProduct?.description ?? ""} maxLength={3000} required />{productError && <p className="notice notice-error flex items-center gap-2"><AlertTriangle size={16} /> {productError}</p>}{isSuspended && <p className="notice notice-error">Publication désactivée : votre compte est suspendu.</p>}{atProductLimit && <p className="notice">Limite atteinte. <a className="underline" href="/devenir-vendeur">Changer de palier</a></p>}<button className="btn btn-primary" type="submit" disabled={productSubmitting || atProductLimit || isSuspended}><CirclePlus size={18} /> {productSubmitting ? "Enregistrement..." : editingProduct ? "Enregistrer les modifications" : "Publier le produit"}</button></div>
           </form>
           <div className="grid gap-5"><StandForm
               key={editingStand ? String(editingStand.id) : "new"}
