@@ -122,6 +122,8 @@ async function fetchProfileAfterLogin(supabase: NonNullable<ReturnType<typeof cr
     student_id_url: data.student_id_url,
     verification_note: data.verification_note,
     cgu_accepted_at: data.cgu_accepted_at,
+    account_type: data.account_type === "personnel" ? "personnel" : "etudiant",
+    profession: data.profession,
   };
 }
 
@@ -221,7 +223,8 @@ export function AuthForm({ mode, embedded = false }: { mode: "login" | "register
     // Un administrateur nommé n'a pas forcément de carte d'étudiant : pas d'étape « carte » pour lui.
     const [namedAdmin, googleCardRequired] = await Promise.all([amIAdmin(), isStudentCardRequired()]);
     // submitting reste vrai pendant la redirection pour éviter un second clic.
-    window.location.href = namedAdmin ? "/admin" : getGoogleLoginRedirect(profile, nextPath, googleCardRequired);
+    // « Personnel de l'UCAO » choisi avant Google : l'étape suivante demande la profession, pas la carte.
+    window.location.href = namedAdmin ? "/admin" : getGoogleLoginRedirect(profile, nextPath, googleCardRequired, staff);
   }
 
   function handleGoogleError() {
@@ -609,20 +612,17 @@ export function AuthForm({ mode, embedded = false }: { mode: "login" | "register
           {mode === "login" ? <LogIn size={18} /> : <UserPlus size={18} />}
           {submitting ? "Veuillez patienter..." : mode === "login" ? "Se connecter" : "Créer mon compte"}
         </button>
-        {/* Une première connexion Google passe par l'étape « carte d'étudiant » : pas ici. */}
-        {!staff && (
-          <>
-            <div className="my-4 flex items-center gap-3 text-xs text-ucao-muted before:h-px before:flex-1 before:bg-ucao-line after:h-px after:flex-1 after:bg-ucao-line">ou</div>
-            <GoogleSignInButton
-              mode={mode}
-              ready={!submitting && (!CAPTCHA_ENABLED || Boolean(captchaToken))}
-              notReadyMessage={submitting ? "Veuillez patienter..." : "Valide d'abord la vérification anti-robot ci-dessus pour continuer avec Google."}
-              resetKey={googleAttempt}
-              onCredential={signInWithGoogleCredential}
-              onError={handleGoogleError}
-            />
-          </>
-        )}
+        {/* Première connexion Google : l'étape suivante (/verification-carte) demande la carte d'étudiant,
+            ou la profession si « Personnel de l'UCAO » a été choisi. */}
+        <div className="my-4 flex items-center gap-3 text-xs text-ucao-muted before:h-px before:flex-1 before:bg-ucao-line after:h-px after:flex-1 after:bg-ucao-line">ou</div>
+        <GoogleSignInButton
+          mode={mode}
+          ready={!submitting && (!CAPTCHA_ENABLED || Boolean(captchaToken))}
+          notReadyMessage={submitting ? "Veuillez patienter..." : "Valide d'abord la vérification anti-robot ci-dessus pour continuer avec Google."}
+          resetKey={googleAttempt}
+          onCredential={signInWithGoogleCredential}
+          onError={handleGoogleError}
+        />
         <Link className="mt-5 block text-center font-medium text-ucao-green dark:text-ucao-gold" href={switchHref}>
           {mode === "login" ? "Créer un compte" : "J'ai déjà un compte"}
         </Link>
