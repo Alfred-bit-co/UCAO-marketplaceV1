@@ -111,6 +111,31 @@ describe("getGoogleLoginRedirect", () => {
   it("par défaut (carte obligatoire), le même profil sans carte garde l'onboarding", () => {
     expect(getGoogleLoginRedirect(detailsWithoutCard, "/devenir-vendeur")).toBe("/verification-carte?oauth=google");
   });
+
+  const STAFF_ONBOARDING = "/verification-carte?oauth=google&profil=personnel";
+
+  it("« Personnel » choisi avant Google : l'onboarding demande la profession, pas la carte", () => {
+    const newGoogleAccount = { role: "ACHETEUR" as const, cgu_accepted_at: null, student_id_url: null };
+    expect(getGoogleLoginRedirect(newGoogleAccount, null, true, true)).toBe(STAFF_ONBOARDING);
+    expect(getGoogleLoginRedirect(null, null, true, true)).toBe(STAFF_ONBOARDING);
+  });
+
+  it("« Personnel » choisi mais compte étudiant déjà complet : redirection habituelle", () => {
+    expect(getGoogleLoginRedirect({ ...complete, role: "ACHETEUR" }, null, true, true)).toBe("/products");
+  });
+
+  it("personnel sans profession déclarée : onboarding « profession »", () => {
+    const staff = { ...complete, student_id_url: null, role: "ACHETEUR" as const, account_type: "personnel" as const, profession: null };
+    expect(getGoogleLoginRedirect(staff)).toBe(STAFF_ONBOARDING);
+  });
+
+  it("personnel avec profession : jamais renvoyé vers la carte d'étudiant", () => {
+    const staff = { ...complete, student_id_url: null, role: "ACHETEUR" as const, account_type: "personnel" as const, profession: "Enseignant" };
+    expect(getGoogleLoginRedirect(staff)).toBe("/compte-personnel");
+    expect(getGoogleLoginRedirect(staff, "/devenir-vendeur")).toBe("/devenir-vendeur");
+    expect(getGoogleLoginRedirect({ ...staff, role: "VENDEUR" })).toBe("/dashboard");
+    expect(getGoogleLoginRedirect({ ...staff, cgu_accepted_at: null })).toBe(STAFF_ONBOARDING);
+  });
 });
 
 describe("verificationLabel", () => {

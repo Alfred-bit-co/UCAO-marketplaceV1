@@ -92,6 +92,7 @@ export function getPostLoginRedirect(profile: Pick<Profile, "role" | "verificati
 }
 
 const GOOGLE_ONBOARDING_PATH = "/verification-carte?oauth=google";
+const GOOGLE_STAFF_ONBOARDING_PATH = "/verification-carte?oauth=google&profil=personnel";
 
 /**
  * Destination après une connexion Google réussie (règles appliquées dans cet ordre) :
@@ -103,19 +104,31 @@ const GOOGLE_ONBOARDING_PATH = "/verification-carte?oauth=google";
  * cardRequired = false (carte facultative, valeur lue par isStudentCardRequired) : l'onboarding est terminé
  * quand téléphone, filière et niveau sont renseignés. Ce n'est qu'une redirection d'affichage :
  * le middleware revérifie côté serveur avant « Devenir vendeur ».
+ * Personnel de l'UCAO (account_type « personnel ») : pas de carte, l'onboarding est terminé dès que
+ * la profession est déclarée ; sans ?next=, il arrive sur /compte-personnel (état de la vérification).
+ * wantsStaff = la personne a choisi « Personnel de l'UCAO » avant de cliquer sur Google : l'onboarding
+ * s'ouvre alors sur le formulaire « profession » au lieu de la carte d'étudiant.
  */
 export function getGoogleLoginRedirect(
-  profile: Pick<Profile, "role" | "cgu_accepted_at" | "student_id_url" | "phone" | "field_of_study" | "study_level"> | null,
+  profile: Pick<Profile, "role" | "cgu_accepted_at" | "student_id_url" | "phone" | "field_of_study" | "study_level" | "account_type" | "profession"> | null,
   next?: string | null,
   cardRequired = true,
+  wantsStaff = false,
 ): string {
-  if (!profile) return GOOGLE_ONBOARDING_PATH;
+  const isStaff = profile?.account_type === STAFF_ACCOUNT_TYPE;
+  const onboarding = wantsStaff || isStaff ? GOOGLE_STAFF_ONBOARDING_PATH : GOOGLE_ONBOARDING_PATH;
+  if (!profile) return onboarding;
   if (profile.role === "ADMIN") return "/admin";
-  if (!profile.cgu_accepted_at) return GOOGLE_ONBOARDING_PATH;
+  if (!profile.cgu_accepted_at) return onboarding;
+  if (isStaff) {
+    if (!profile.profession?.trim()) return onboarding;
+    if (profile.role === "VENDEUR") return "/dashboard";
+    return safeNextPath(next) ?? "/compte-personnel";
+  }
   if (cardRequired) {
-    if (!profile.student_id_url) return GOOGLE_ONBOARDING_PATH;
+    if (!profile.student_id_url) return onboarding;
   } else if (!profile.phone?.trim() || !profile.field_of_study?.trim() || !profile.study_level?.trim()) {
-    return GOOGLE_ONBOARDING_PATH;
+    return onboarding;
   }
   if (profile.role === "VENDEUR") return "/dashboard";
   return safeNextPath(next) ?? "/products";
