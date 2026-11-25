@@ -14,6 +14,7 @@ import type { Profile } from "@/lib/types";
 import { validateImageFile } from "@/lib/storage";
 import { createClient } from "@/lib/supabase";
 import { friendlyError } from "@/lib/errors";
+import { normalizeWhatsAppNumber } from "@/lib/utils";
 import { StaffVerificationForm } from "@/components/staff-verification-form";
 
 function StudentOnboarding() {
@@ -41,9 +42,16 @@ function StudentOnboarding() {
     event.preventDefault();
     if (!studentCard && cardRequired) { setError("La photo de votre carte d'étudiant est obligatoire."); return; }
     if (!fieldOfStudy.trim() || !studyLevel.trim()) { setError("La filière et le niveau d'étude sont obligatoires."); return; }
+    // Numéro WhatsApp obligatoire (comptes Google compris) : « 92 98 29 26 » devient « +22892982926 ».
+    let normalizedPhone: string | undefined;
+    if (!profile?.phone?.trim()) {
+      const normalized = normalizeWhatsAppNumber(phone);
+      if (!normalized) { setError("Le numéro WhatsApp est obligatoire. Saisissez vos 8 chiffres (ex. 92 98 29 26), ou votre numéro complet avec l'indicatif de votre pays (ex. +229…)."); return; }
+      normalizedPhone = normalized;
+    }
     setSubmitting(true);
     setError(null);
-    const details = { phone: phone.trim() || undefined, fieldOfStudy: fieldOfStudy.trim(), studyLevel: studyLevel.trim() };
+    const details = { phone: normalizedPhone, fieldOfStudy: fieldOfStudy.trim(), studyLevel: studyLevel.trim() };
     // Avec une carte : flux habituel. Sans carte (facultative) : téléphone, filière et niveau seulement ;
     // la base refuse (« Carte obligatoire ») si l'interrupteur est repassé à obligatoire.
     const result = studentCard ? await submitStudentVerification(studentCard, details) : await submitStudentDetails(details);
@@ -63,7 +71,7 @@ function StudentOnboarding() {
     <PageHero icon={IdCard} eyebrow="Finalisation" title={kind === "personnel" ? "Vos informations professionnelles" : "Vos informations étudiantes"}>Complétez cette unique étape avant de devenir vendeur.</PageHero>
     {kind === "personnel" ? <StaffVerificationForm profile={profile} onSwitch={profile.account_type === "personnel" ? undefined : () => setKind("etudiant")} /> : <>
     {!profile.student_id_url && profile.verification_status !== "approved" && <div className="container-ucao max-w-3xl pt-[42px]"><button className="text-sm font-medium text-ucao-red underline-offset-4 hover:underline" type="button" onClick={() => setKind("personnel")}>Je fais partie du personnel de l&apos;UCAO (pas de carte d&apos;étudiant)</button></div>}
-    <section className="container-ucao max-w-3xl pb-[84px] pt-[42px]"><form className="panel grid gap-5 p-6" onSubmit={handleSubmit}><div><h2 className="text-xl font-medium">Informations obligatoires</h2><p className="mt-1 text-sm text-ucao-muted">La carte est contrôlée en arrière-plan et ne bloque pas votre accès.</p></div>{!profile.phone && <label className="grid gap-2 font-medium">Téléphone<input className="input-field" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+22892982926" required /></label>}<div className="grid gap-5 sm:grid-cols-2"><label className="grid gap-2 font-medium">Filière<input className="input-field" value={fieldOfStudy} onChange={(event) => setFieldOfStudy(event.target.value)} required /></label><label className="grid gap-2 font-medium">Niveau d&apos;étude<input className="input-field" value={studyLevel} onChange={(event) => setStudyLevel(event.target.value)} required /></label></div><label className="grid gap-2 font-medium">{cardRequired ? "Photo de la carte d'étudiant" : "Photo de la carte d'étudiant (facultatif pour le moment)"}<input className="input-field py-2" type="file" accept="image/*" required={cardRequired} onChange={(event) => selectStudentCard(event.target.files?.[0] ?? null)} /><span className="text-sm font-normal text-ucao-muted">Photo nette, recto visible. JPG, PNG, WebP ou AVIF, 5 Mo maximum.</span></label>{preview && <img src={preview} alt="Aperçu de la carte d&apos;étudiant" className="max-h-64 rounded-ucao border border-ucao-line object-contain" />}{error && <p className="notice notice-error">{error}</p>}<button className="btn btn-primary w-fit" type="submit" disabled={submitting || (cardRequired && !studentCard)}><Upload size={18} />{submitting ? "Envoi..." : "Continuer vers devenir vendeur"}</button></form></section>
+    <section className="container-ucao max-w-3xl pb-[84px] pt-[42px]"><form className="panel grid gap-5 p-6" onSubmit={handleSubmit}><div><h2 className="text-xl font-medium">Informations obligatoires</h2><p className="mt-1 text-sm text-ucao-muted">La carte est contrôlée en arrière-plan et ne bloque pas votre accès.</p></div>{!profile.phone && <label className="grid gap-2 font-medium">Numéro WhatsApp (obligatoire)<input className="input-field" type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="92 98 29 26" required /><span className="text-xs font-normal text-ucao-muted">Numéro togolais : vos 8 chiffres suffisent, on ajoute +228. Autre pays : écrivez l&apos;indicatif (ex. +229…).</span></label>}<div className="grid gap-5 sm:grid-cols-2"><label className="grid gap-2 font-medium">Filière<input className="input-field" value={fieldOfStudy} onChange={(event) => setFieldOfStudy(event.target.value)} required /></label><label className="grid gap-2 font-medium">Niveau d&apos;étude<input className="input-field" value={studyLevel} onChange={(event) => setStudyLevel(event.target.value)} required /></label></div><label className="grid gap-2 font-medium">{cardRequired ? "Photo de la carte d'étudiant" : "Photo de la carte d'étudiant (facultatif pour le moment)"}<input className="input-field py-2" type="file" accept="image/*" required={cardRequired} onChange={(event) => selectStudentCard(event.target.files?.[0] ?? null)} /><span className="text-sm font-normal text-ucao-muted">Photo nette, recto visible. JPG, PNG, WebP ou AVIF, 5 Mo maximum.</span></label>{preview && <img src={preview} alt="Aperçu de la carte d&apos;étudiant" className="max-h-64 rounded-ucao border border-ucao-line object-contain" />}{error && <p className="notice notice-error">{error}</p>}<button className="btn btn-primary w-fit" type="submit" disabled={submitting || (cardRequired && !studentCard)}><Upload size={18} />{submitting ? "Envoi..." : "Continuer vers devenir vendeur"}</button></form></section>
     </>}
   </main></PageShell>;
 }
