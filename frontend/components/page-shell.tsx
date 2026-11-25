@@ -1,5 +1,6 @@
 import { Footer } from "./footer";
 import { Navbar } from "./navbar";
+import { PhoneRequiredGate } from "./phone-required-gate";
 import { ScrollToTopButton } from "./scroll-to-top-button";
 import { ThemeProvider } from "./theme-provider";
 
@@ -18,6 +19,7 @@ export function PageShell({
       {children}
       <Footer full={fullFooter} />
       <ScrollToTopButton />
+      <PhoneRequiredGate />
     </ThemeProvider>
   );
 }
