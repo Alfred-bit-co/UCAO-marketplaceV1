@@ -1,7 +1,7 @@
 import type { Product, Stand } from "./types";
 
 export const CURRENCY = "FCFA";
-export const PRODUCTS_PER_PAGE = 12;
+export const PRODUCTS_PER_PAGE = 30;
 export const STORAGE_BUCKET = "marketplace-media";
 
 export const IMAGE_ASSETS = {
