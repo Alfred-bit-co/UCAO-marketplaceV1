@@ -5,7 +5,7 @@ import { PRODUCTS_PER_PAGE, DEMO_PRODUCTS } from "./constants";
 import { isTrustedMediaUrl } from "./media";
 import { escapeIlike } from "./utils";
 import type { PaginatedResult, Product, ProductCategory, ProductImage } from "./types";
-import { TIER_PRIORITY } from "./types";
+import { TIER_PRIORITY, productDescriptionError } from "./types";
 
 type ProductImageRow = {
   url: string;
@@ -386,7 +386,12 @@ export async function createProduct(
   const supabase = createClient();
   if (!supabase) return { product: null, error: "Le service est momentanément indisponible. Réessayez dans quelques minutes." };
 
+  // Description : 350 caractères au plus (la carte n'en affiche que 2 lignes).
+  const descriptionError = productDescriptionError(payload.description ?? "");
+  if (descriptionError) return { product: null, error: descriptionError };
+
   const { image_urls, ...productPayload } = payload;
+  productPayload.description = productPayload.description.trim();
   const { data, error } = await supabase
     .from("products")
     .insert({ ...productPayload, user_id: userId })
@@ -422,7 +427,12 @@ export async function updateProduct(
   const supabase = createClient();
   if (!supabase) return { product: null, error: "Le service est momentanément indisponible. Réessayez dans quelques minutes." };
 
+  // Description : 350 caractères au plus (la carte n'en affiche que 2 lignes).
+  const descriptionError = productDescriptionError(payload.description ?? "");
+  if (descriptionError) return { product: null, error: descriptionError };
+
   const { image_urls, ...productPayload } = payload;
+  productPayload.description = productPayload.description.trim();
   const { data, error } = await supabase
     .from("products")
     .update(productPayload)
