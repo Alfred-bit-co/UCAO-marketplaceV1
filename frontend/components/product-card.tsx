@@ -136,7 +136,11 @@ export function ProductCard({
         </p>
 
         {showDescription && product.description && (
-          <p className="mt-1.5 line-clamp-2 hidden text-[13px] leading-5 text-ucao-muted sm:block dark:text-[#a8b8cc]">{product.description}</p>
+          // « hidden sm:block » sur le même élément annulait la coupure (line-clamp a besoin de son propre
+          // display) : la description s'affichait en entier. Le conteneur gère l'affichage, le paragraphe la coupure.
+          <div className="mt-1.5 hidden sm:block">
+            <p className="line-clamp-2 break-words text-[13px] leading-5 text-ucao-muted dark:text-[#a8b8cc]" title={product.description}>{product.description}</p>
+          </div>
         )}
 
         <div className="mt-auto">

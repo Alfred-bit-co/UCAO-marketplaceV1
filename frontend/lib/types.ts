@@ -231,6 +231,19 @@ export type SubscriptionPayment = {
   created_at: string;
 };
 
+/** Longueur maximale de la description d'un produit (la carte n'en montre que 2 lignes, la fiche la montre en entier). */
+export const PRODUCT_DESCRIPTION_MAX = 350;
+
+/** Message d'erreur si la description est vide ou trop longue, sinon null. */
+export function productDescriptionError(description: string): string | null {
+  const length = description.trim().length;
+  if (length === 0) return "Ajoutez une description à votre produit.";
+  if (length > PRODUCT_DESCRIPTION_MAX) {
+    return `La description ne doit pas dépasser ${PRODUCT_DESCRIPTION_MAX} caractères (actuellement ${length}). Raccourcissez-la.`;
+  }
+  return null;
+}
+
 export const PRODUCT_CATEGORIES: { value: ProductCategory | "tous"; label: string }[] = [
   { value: "tous", label: "Tous" },
   { value: "nourriture", label: "Nourriture" },
