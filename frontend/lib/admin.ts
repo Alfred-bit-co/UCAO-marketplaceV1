@@ -3,6 +3,7 @@ import { createClient, isSupabaseConfigured } from "./supabase";
 import { escapeIlike } from "./utils";
 import type { Profile, SubscriptionTier, UserRole } from "./types";
 import type { AdminUserOverview } from "./admin-users";
+import { withPageRefresh } from "./page-refresh";
 export type MonthlySignup = { month: string; count: number };
 export type RoleCount = { role: UserRole; count: number };
 export type TierCount = { tier: SubscriptionTier; count: number };
@@ -148,7 +149,7 @@ export async function searchProfiles(query: string): Promise<Profile[]> {
  * elle vérifie que l'appelant est admin, supprime le compte (les produits, stands, avis et
  * paiements partent en cascade) et supprime aussi ses fichiers du stockage.
  */
-export async function deleteUserAccount(userId: string): Promise<{ ok: boolean; message?: string }> {
+async function deleteUserAccountWrite(userId: string): Promise<{ ok: boolean; message?: string }> {
   const supabase = createClient();
   if (!supabase) return { ok: false, message: "Le service est momentanément indisponible. Réessayez dans quelques minutes." };
   const {
@@ -179,7 +180,7 @@ export async function deleteUserAccount(userId: string): Promise<{ ok: boolean; 
     return { ok: false, message: "Impossible de joindre le serveur. Vérifiez votre connexion internet, puis réessayez." };
   }
 }
-export async function setUserSuspension(userId: string, suspended: boolean): Promise<{ ok: boolean; message?: string }> {
+async function setUserSuspensionWrite(userId: string, suspended: boolean): Promise<{ ok: boolean; message?: string }> {
   const supabase = createClient();
   if (!supabase) return { ok: false, message: "Le service est momentanément indisponible. Réessayez dans quelques minutes." };
   // Fonction SQL sécurisée (SECURITY DEFINER) : seul un ADMIN peut l'appeler avec succès.
@@ -221,7 +222,7 @@ const GRANT_ERRORS: Record<string, string> = {
  * Offre (ou prolonge) un abonnement par la RPC admin_grant_subscription. Aucune écriture directe
  * dans profiles : la base vérifie l'administrateur, le palier, la durée et le compte.
  */
-export async function grantSubscription(
+async function grantSubscriptionWrite(
   userId: string,
   tier: SubscriptionTier,
   days: number,
@@ -243,3 +244,8 @@ export async function grantSubscription(
   }
   return { expiresAt: typeof data === "string" ? data : null, error: null };
 }
+
+// Après chaque écriture, le cache des pages est vidé (voir lib/page-refresh.ts).
+export const deleteUserAccount = withPageRefresh(deleteUserAccountWrite);
+export const setUserSuspension = withPageRefresh(setUserSuspensionWrite);
+export const grantSubscription = withPageRefresh(grantSubscriptionWrite);

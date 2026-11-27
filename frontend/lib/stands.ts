@@ -6,6 +6,7 @@ import { getPublicProfiles, toSeller, type PublicProfile } from "./public-profil
 import { isStandCategory, modesNeedPhone, normalizeWhatsAppPhone, sanitizeContactModes } from "./stand-catalog";
 import type { PaginatedResult, Stand } from "./types";
 import { escapeIlike } from "./utils";
+import { withPageRefresh } from "./page-refresh";
 
 type StandRow = {
   id: string;
@@ -184,7 +185,7 @@ export async function getMyStands(userId: string): Promise<Stand[]> {
   return mapStands(data as unknown as StandRow[]);
 }
 
-export async function createStand(
+async function createStandWrite(
   userId: string,
   payload: StandPayload,
 ): Promise<{ stand: Stand | null; error: string | null }> {
@@ -209,7 +210,7 @@ export async function createStand(
 }
 
 /** Modifie un stand du vendeur (nom, description, catégorie, images, WhatsApp, modes). Le statut reste inchangé. */
-export async function updateMyStand(
+async function updateMyStandWrite(
   userId: string,
   standId: string,
   payload: StandPayload,
@@ -253,7 +254,7 @@ export async function getAllStandsForAdmin(): Promise<Stand[]> {
   return mapStands(data as unknown as StandRow[]);
 }
 
-export async function updateStandStatus(standId: string, status: "approved" | "rejected"): Promise<boolean> {
+async function updateStandStatusWrite(standId: string, status: "approved" | "rejected"): Promise<boolean> {
   if (!isSupabaseConfigured()) return false;
   const supabase = createClient();
   if (!supabase) return false;
@@ -263,7 +264,7 @@ export async function updateStandStatus(standId: string, status: "approved" | "r
   return !error;
 }
 
-export async function deleteStandForAdmin(standId: string): Promise<{ error: string | null }> {
+async function deleteStandForAdminWrite(standId: string): Promise<{ error: string | null }> {
   if (!isSupabaseConfigured()) return { error: "Le service est momentanément indisponible. Réessayez dans quelques minutes." };
   const supabase = createClient();
   if (!supabase) return { error: "Le service est momentanément indisponible. Réessayez dans quelques minutes." };
@@ -279,7 +280,7 @@ export async function deleteStandForAdmin(standId: string): Promise<{ error: str
   return { error: null };
 }
 
-export async function deleteStand(userId: string, standId: string): Promise<{ error: string | null }> {
+async function deleteStandWrite(userId: string, standId: string): Promise<{ error: string | null }> {
   if (!isSupabaseConfigured()) return { error: "Le service est momentanément indisponible. Réessayez dans quelques minutes." };
   const supabase = createClient();
   if (!supabase) return { error: "Le service est momentanément indisponible. Réessayez dans quelques minutes." };
@@ -296,3 +297,10 @@ async function mapStands(rows: StandRow[]): Promise<Stand[]> {
   const profiles = await getPublicProfiles(rows.map((row) => row.user_id));
   return rows.map((row) => mapStand(row, profiles.get(row.user_id)));
 }
+
+// Après chaque écriture, le cache des pages est vidé (voir lib/page-refresh.ts).
+export const createStand = withPageRefresh(createStandWrite);
+export const updateMyStand = withPageRefresh(updateMyStandWrite);
+export const updateStandStatus = withPageRefresh(updateStandStatusWrite);
+export const deleteStandForAdmin = withPageRefresh(deleteStandForAdminWrite);
+export const deleteStand = withPageRefresh(deleteStandWrite);

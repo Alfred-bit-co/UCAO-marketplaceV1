@@ -3,6 +3,7 @@ import { createClient, isSupabaseConfigured } from "./supabase";
 import { PAYMENT_API_URL } from "./constants";
 import { SUBSCRIPTION_PLANS } from "./types";
 import type { SubscriptionTier } from "./types";
+import { withPageRefresh } from "./page-refresh";
 
 export { SUBSCRIPTION_PLANS };
 
@@ -38,7 +39,7 @@ const FREE_STANDARD_ERRORS: Record<string, string> = {
  * Active (ou renouvelle pour 30 jours) le palier STANDARD gratuit. Passe UNIQUEMENT par la RPC
  * claim_free_standard : c'est la base qui vérifie le compte, la carte, le téléphone et le palier en cours.
  */
-export async function claimFreeStandard(): Promise<{ expiresAt: string | null; error: string | null }> {
+async function claimFreeStandardWrite(): Promise<{ expiresAt: string | null; error: string | null }> {
   const unavailable = "Le service est momentanément indisponible. Réessayez dans quelques minutes.";
   if (!isSupabaseConfigured()) return { expiresAt: null, error: unavailable };
   const supabase = createClient();
@@ -196,3 +197,6 @@ export function formatSubscriptionDate(date: string | null): string | null {
     year: "numeric",
   }).format(parsed);
 }
+
+// Après chaque écriture, le cache des pages est vidé (voir lib/page-refresh.ts).
+export const claimFreeStandard = withPageRefresh(claimFreeStandardWrite);

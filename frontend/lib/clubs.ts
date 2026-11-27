@@ -4,6 +4,7 @@ import { SUPABASE_HOST } from "./security-headers";
 import { createClient, isSupabaseConfigured } from "./supabase";
 import type { Club, ClubAnnouncement, ClubManager, ClubSession, ClubTeamMember, DeletedClub } from "./types";
 import { isValidPhoneNumber, normalizeWhatsAppNumber } from "./utils";
+import { withPageRefresh } from "./page-refresh";
 
 /**
  * Lectures et écritures des clubs (tables clubs, club_sessions, club_announcements et
@@ -201,7 +202,7 @@ function cleanClubPayload(payload: ClubPayload): Result<Record<string, unknown>>
 }
 
 /** Crée un club. `id` peut être fourni (il sert au chemin de l'image envoyée avant l'enregistrement). */
-export async function createClub(payload: ClubPayload, id?: string): Promise<Result<Club>> {
+async function createClubWrite(payload: ClubPayload, id?: string): Promise<Result<Club>> {
   const supabase = createClient();
   if (!supabase) return { data: null, error: NOT_CONFIGURED };
   const clean = cleanClubPayload(payload);
@@ -219,7 +220,7 @@ export async function createClub(payload: ClubPayload, id?: string): Promise<Res
   return { data: mapClub(data as unknown as Record<string, unknown>), error: null };
 }
 
-export async function updateClub(id: string, payload: ClubPayload): Promise<Result<Club>> {
+async function updateClubWrite(id: string, payload: ClubPayload): Promise<Result<Club>> {
   const supabase = createClient();
   if (!supabase) return { data: null, error: NOT_CONFIGURED };
   const clean = cleanClubPayload(payload);
@@ -239,7 +240,7 @@ export async function updateClub(id: string, payload: ClubPayload): Promise<Resu
 }
 
 /** Interrupteur « Visible / Caché ». */
-export async function setClubActive(id: string, isActive: boolean): Promise<{ error: string | null }> {
+async function setClubActiveWrite(id: string, isActive: boolean): Promise<{ error: string | null }> {
   const supabase = createClient();
   if (!supabase) return { error: NOT_CONFIGURED };
   const { data: { user } } = await supabase.auth.getUser();
@@ -257,7 +258,7 @@ export async function setClubActive(id: string, isActive: boolean): Promise<{ er
 }
 
 /** Suppression réversible (gestionnaire ou admin) : le club disparaît du site avec son programme et ses annonces. */
-export async function deleteClub(id: string): Promise<{ error: string | null }> {
+async function deleteClubWrite(id: string): Promise<{ error: string | null }> {
   const supabase = createClient();
   if (!supabase) return { error: NOT_CONFIGURED };
   const { error } = await supabase.rpc("delete_club", { p_club_id: id });
@@ -354,7 +355,7 @@ function cleanSessionPayload(payload: SessionPayload): Result<Record<string, unk
   };
 }
 
-export async function createClubSession(payload: SessionPayload): Promise<Result<ClubSession>> {
+async function createClubSessionWrite(payload: SessionPayload): Promise<Result<ClubSession>> {
   const supabase = createClient();
   if (!supabase) return { data: null, error: NOT_CONFIGURED };
   const clean = cleanSessionPayload(payload);
@@ -372,7 +373,7 @@ export async function createClubSession(payload: SessionPayload): Promise<Result
   return { data: data as unknown as ClubSession, error: null };
 }
 
-export async function updateClubSession(id: string, payload: SessionPayload): Promise<Result<ClubSession>> {
+async function updateClubSessionWrite(id: string, payload: SessionPayload): Promise<Result<ClubSession>> {
   const supabase = createClient();
   if (!supabase) return { data: null, error: NOT_CONFIGURED };
   const clean = cleanSessionPayload(payload);
@@ -391,7 +392,7 @@ export async function updateClubSession(id: string, payload: SessionPayload): Pr
   return { data: data as unknown as ClubSession, error: null };
 }
 
-export async function deleteClubSession(id: string): Promise<{ error: string | null }> {
+async function deleteClubSessionWrite(id: string): Promise<{ error: string | null }> {
   const supabase = createClient();
   if (!supabase) return { error: NOT_CONFIGURED };
   const { data, error } = await supabase.from("club_sessions").delete().eq("id", id).select("id");
@@ -427,7 +428,7 @@ function cleanAnnouncementPayload(payload: AnnouncementPayload): Result<Record<s
   };
 }
 
-export async function createClubAnnouncement(payload: AnnouncementPayload): Promise<Result<ClubAnnouncement>> {
+async function createClubAnnouncementWrite(payload: AnnouncementPayload): Promise<Result<ClubAnnouncement>> {
   const supabase = createClient();
   if (!supabase) return { data: null, error: NOT_CONFIGURED };
   const clean = cleanAnnouncementPayload(payload);
@@ -445,7 +446,7 @@ export async function createClubAnnouncement(payload: AnnouncementPayload): Prom
   return { data: data as unknown as ClubAnnouncement, error: null };
 }
 
-export async function updateClubAnnouncement(id: string, payload: AnnouncementPayload): Promise<Result<ClubAnnouncement>> {
+async function updateClubAnnouncementWrite(id: string, payload: AnnouncementPayload): Promise<Result<ClubAnnouncement>> {
   const supabase = createClient();
   if (!supabase) return { data: null, error: NOT_CONFIGURED };
   const clean = cleanAnnouncementPayload(payload);
@@ -465,7 +466,7 @@ export async function updateClubAnnouncement(id: string, payload: AnnouncementPa
 }
 
 /** Suppression définitive d'une annonce. */
-export async function deleteClubAnnouncement(id: string): Promise<{ error: string | null }> {
+async function deleteClubAnnouncementWrite(id: string): Promise<{ error: string | null }> {
   const supabase = createClient();
   if (!supabase) return { error: NOT_CONFIGURED };
   const { data, error } = await supabase.from("club_announcements").delete().eq("id", id).select("id");
@@ -504,7 +505,7 @@ export async function adminListDeletedClubs(): Promise<Result<DeletedClub[]>> {
 /** Code renvoyé par admin_restore_club quand la restauration bute sur le nom ou la couleur. */
 export type RestoreFailure = "NAME_TAKEN" | "COLOR_TAKEN" | "OTHER";
 
-export async function adminRestoreClub(id: string, color?: string): Promise<{ error: string | null; failure: RestoreFailure | null }> {
+async function adminRestoreClubWrite(id: string, color?: string): Promise<{ error: string | null; failure: RestoreFailure | null }> {
   const supabase = createClient();
   if (!supabase) return { error: NOT_CONFIGURED, failure: "OTHER" };
   const { error } = await supabase.rpc("admin_restore_club", { p_club_id: id, p_color: color ?? null });
@@ -517,7 +518,7 @@ export async function adminRestoreClub(id: string, color?: string): Promise<{ er
 }
 
 /** Suppression définitive d'un club déjà supprimé (admin). */
-export async function adminPurgeClub(id: string): Promise<{ error: string | null }> {
+async function adminPurgeClubWrite(id: string): Promise<{ error: string | null }> {
   const supabase = createClient();
   if (!supabase) return { error: NOT_CONFIGURED };
   const { error } = await supabase.rpc("admin_purge_club", { p_club_id: id });
@@ -582,3 +583,17 @@ export async function adminSetClubManager(email: string, enabled: boolean): Prom
   const row = (data ?? {}) as { user_id?: string; full_name?: string | null; enabled?: boolean };
   return { data: { user_id: String(row.user_id ?? ""), full_name: row.full_name ?? null, enabled: Boolean(row.enabled) }, error: null };
 }
+
+// Après chaque écriture, le cache des pages est vidé (voir lib/page-refresh.ts).
+export const createClub = withPageRefresh(createClubWrite);
+export const updateClub = withPageRefresh(updateClubWrite);
+export const setClubActive = withPageRefresh(setClubActiveWrite);
+export const deleteClub = withPageRefresh(deleteClubWrite);
+export const createClubSession = withPageRefresh(createClubSessionWrite);
+export const updateClubSession = withPageRefresh(updateClubSessionWrite);
+export const deleteClubSession = withPageRefresh(deleteClubSessionWrite);
+export const createClubAnnouncement = withPageRefresh(createClubAnnouncementWrite);
+export const updateClubAnnouncement = withPageRefresh(updateClubAnnouncementWrite);
+export const deleteClubAnnouncement = withPageRefresh(deleteClubAnnouncementWrite);
+export const adminRestoreClub = withPageRefresh(adminRestoreClubWrite);
+export const adminPurgeClub = withPageRefresh(adminPurgeClubWrite);

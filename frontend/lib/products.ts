@@ -6,6 +6,7 @@ import { isTrustedMediaUrl } from "./media";
 import { escapeIlike } from "./utils";
 import type { PaginatedResult, Product, ProductCategory, ProductImage } from "./types";
 import { TIER_PRIORITY, productDescriptionError } from "./types";
+import { withPageRefresh } from "./page-refresh";
 
 type ProductImageRow = {
   url: string;
@@ -370,7 +371,7 @@ async function replaceProductImages(
   }
 }
 
-export async function createProduct(
+async function createProductWrite(
   userId: string,
   payload: {
     name: string;
@@ -411,7 +412,7 @@ export async function createProduct(
   return { product: (await mapProducts([data as ProductRow]))[0] ?? null, error: null };
 }
 
-export async function updateProduct(
+async function updateProductWrite(
   userId: string,
   productId: string,
   payload: {
@@ -450,7 +451,7 @@ export async function updateProduct(
   return { product: await getProductById(productId), error: null };
 }
 
-export async function deleteProduct(userId: string, productId: string): Promise<boolean> {
+async function deleteProductWrite(userId: string, productId: string): Promise<boolean> {
   if (!isSupabaseConfigured()) return false;
 
   const supabase = createClient();
@@ -466,3 +467,8 @@ export async function deleteProduct(userId: string, productId: string): Promise<
 
   return !error;
 }
+
+// Après chaque écriture, le cache des pages est vidé (voir lib/page-refresh.ts).
+export const createProduct = withPageRefresh(createProductWrite);
+export const updateProduct = withPageRefresh(updateProductWrite);
+export const deleteProduct = withPageRefresh(deleteProductWrite);

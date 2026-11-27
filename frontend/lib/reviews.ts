@@ -1,6 +1,7 @@
 import { getPublicProfiles, type PublicProfile } from "./public-profiles";
 import { SESSION_EXPIRED, friendlyError } from "./errors";
 import { createClient, isSupabaseConfigured } from "./supabase";
+import { withPageRefresh } from "./page-refresh";
 
 export type PlatformReview = {
   id: string;
@@ -82,7 +83,7 @@ export async function getMyReview(userId: string): Promise<PlatformReview | null
   return data ? { ...(data as unknown as MyReviewRow), author: null } : null;
 }
 
-export async function submitReview(
+async function submitReviewWrite(
   userId: string,
   payload: { rating: number; comment: string },
 ): Promise<{ error: string | null }> {
@@ -176,7 +177,7 @@ export async function getReviewStats(): Promise<{
   };
 }
 
-export async function deleteReview(reviewId: string, userId: string): Promise<boolean> {
+async function deleteReviewWrite(reviewId: string, userId: string): Promise<boolean> {
   if (!isSupabaseConfigured()) return false;
   const supabase = createClient();
   if (!supabase) return false;
@@ -190,7 +191,7 @@ export async function deleteReview(reviewId: string, userId: string): Promise<bo
   return !error;
 }
 
-export async function deleteReviewForAdmin(reviewId: string): Promise<boolean> {
+async function deleteReviewForAdminWrite(reviewId: string): Promise<boolean> {
   if (!isSupabaseConfigured()) return false;
   const supabase = createClient();
   if (!supabase) return false;
@@ -200,7 +201,7 @@ export async function deleteReviewForAdmin(reviewId: string): Promise<boolean> {
   return !error;
 }
 
-export async function updateReviewStatus(
+async function updateReviewStatusWrite(
   reviewId: string,
   status: "approved" | "rejected",
 ): Promise<boolean> {
@@ -230,3 +231,9 @@ async function mapReviewRows(rows: ReviewRow[]): Promise<PlatformReview[]> {
   const profiles = await getPublicProfiles(rows.map((row) => row.user_id));
   return rows.map((row) => mapReviewRow(row, profiles.get(row.user_id)));
 }
+
+// Après chaque écriture, le cache des pages est vidé (voir lib/page-refresh.ts).
+export const submitReview = withPageRefresh(submitReviewWrite);
+export const deleteReview = withPageRefresh(deleteReviewWrite);
+export const deleteReviewForAdmin = withPageRefresh(deleteReviewForAdminWrite);
+export const updateReviewStatus = withPageRefresh(updateReviewStatusWrite);

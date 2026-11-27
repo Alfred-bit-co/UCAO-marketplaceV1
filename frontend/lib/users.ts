@@ -1,6 +1,7 @@
 import { SESSION_EXPIRED, friendlyError } from "./errors";
 import { createClient, isSupabaseConfigured } from "./supabase";
 import type { Profile, UserRole } from "./types";
+import { withPageRefresh } from "./page-refresh";
 
 export async function getCurrentUserRole(): Promise<UserRole | null> {
   const profile = await getCurrentProfile();
@@ -50,7 +51,7 @@ export async function signOut(): Promise<void> {
   await supabase.auth.signOut();
 }
 
-export async function updateProfile(
+async function updateProfileWrite(
   userId: string,
   payload: { full_name?: string; phone?: string; field_of_study?: string; study_level?: string },
 ): Promise<{ error: string | null }> {
@@ -104,3 +105,6 @@ export async function changePassword(newPassword: string): Promise<{ error: stri
   }
   return { error: null };
 }
+
+// Après chaque écriture, le cache des pages est vidé (voir lib/page-refresh.ts).
+export const updateProfile = withPageRefresh(updateProfileWrite);

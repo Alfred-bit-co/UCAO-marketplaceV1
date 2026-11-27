@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase";
 import type { SubscriptionTier } from "@/lib/types";
+import { withPageRefresh } from "./page-refresh";
 
 /**
  * Essai gratuit des vendeurs + signalement des doublons d'inscription.
@@ -60,7 +61,7 @@ export async function getTrialStatus(): Promise<TrialStatus> {
 export type StartTrialResult = { ok: true; endsAt: string } | { ok: false; message: string; reason?: TrialReason };
 
 /** Démarre l'essai gratuit du palier choisi (une seule fois par personne). */
-export async function startTrial(tier: SubscriptionTier): Promise<StartTrialResult> {
+async function startTrialWrite(tier: SubscriptionTier): Promise<StartTrialResult> {
   const supabase = createClient();
   if (!supabase) return { ok: false, message: "Service indisponible. Réessayez dans un instant." };
 
@@ -153,3 +154,6 @@ export async function getDuplicateFlags(): Promise<Record<string, DuplicateFlag>
   }
   return flags;
 }
+
+// Après chaque écriture, le cache des pages est vidé (voir lib/page-refresh.ts).
+export const startTrial = withPageRefresh(startTrialWrite);
