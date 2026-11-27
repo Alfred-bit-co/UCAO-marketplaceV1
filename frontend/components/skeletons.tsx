@@ -69,18 +69,32 @@ export function ProfileSkeleton() {
 }
 
 /** Même grille et mêmes proportions que les vraies cartes produit : rien ne saute à l'arrivée des données. */
+// Téléphone : hauteurs variées pour imiter la mosaïque (les photos y gardent leurs proportions).
+const MOSAIC_RATIOS = ["aspect-[4/5]", "aspect-square", "aspect-[3/4]", "aspect-[5/4]", "aspect-[2/3]"];
+
 export function ProductGridSkeleton({ count = 10 }: { count?: number }) {
+  const items = Array.from({ length: count }, (_, index) => index);
   return (
-    <div className="grid grid-cols-2 gap-3 pb-[42px] sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5" aria-busy="true" aria-label="Chargement des produits">
-      {Array.from({ length: count }).map((_, index) => (
-        <div key={index} className="overflow-hidden rounded-2xl bg-white ring-1 ring-black/5 dark:bg-[#10233b] dark:ring-white/10">
-          <Bone className="aspect-square w-full rounded-none" />
-          <div className="space-y-2.5 p-3 pt-5">
-            <Bone className="h-5 w-1/2" />
-            <Bone className="h-4 w-4/5" />
-            <Bone className="h-3 w-1/3" />
-            <Bone className="mt-3 h-9 w-full" />
-          </div>
+    <div className="flex items-start gap-2.5 pb-[42px] sm:grid sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5" aria-busy="true" aria-label="Chargement des produits">
+      {[0, 1].map((column) => (
+        <div key={column} className="flex min-w-0 flex-1 flex-col gap-4 sm:contents">
+          {items
+            .filter((index) => index % 2 === column)
+            .map((index) => (
+              <div
+                key={index}
+                style={{ order: index }}
+                className="sm:overflow-hidden sm:rounded-2xl sm:bg-white sm:ring-1 sm:ring-black/5 sm:dark:bg-[#10233b] sm:dark:ring-white/10"
+              >
+                <Bone className={`${MOSAIC_RATIOS[index % MOSAIC_RATIOS.length]} w-full rounded-2xl sm:aspect-square sm:rounded-none`} />
+                <div className="space-y-2 px-1 pt-2 sm:space-y-2.5 sm:p-3 sm:pt-5">
+                  <Bone className="h-4 w-4/5 sm:h-5 sm:w-1/2" />
+                  <Bone className="h-4 w-1/2 sm:w-4/5" />
+                  <Bone className="hidden h-3 w-1/3 sm:block" />
+                  <Bone className="mt-3 hidden h-9 w-full sm:block" />
+                </div>
+              </div>
+            ))}
         </div>
       ))}
     </div>

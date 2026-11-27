@@ -106,11 +106,31 @@ export function ProductsBrowser({
       {isPending ? (
         <ProductGridSkeleton />
       ) : (
-        <div className="grid grid-cols-2 gap-3 pb-[42px] sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
-          {initialData.items.length ? (
-            initialData.items.map((product) => <ProductCard key={product.id} product={product} showDescription />)
-          ) : (
-            <div className="notice col-span-full flex items-center gap-4 p-6">
+        initialData.items.length ? (
+          // Téléphone : mosaïque façon Pinterest, deux colonnes indépendantes (produits pairs à gauche,
+          // impairs à droite) pour que chaque photo garde sa hauteur. À partir de la tablette, les deux
+          // colonnes deviennent « display: contents » et `order` remet les cartes dans la grille habituelle.
+          <div className="flex items-start gap-2.5 pb-[42px] sm:grid sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
+            {[0, 1].map((column) => (
+              <div key={column} className="flex min-w-0 flex-1 flex-col gap-4 sm:contents">
+                {initialData.items.map((product, index) =>
+                  index % 2 === column ? (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      showDescription
+                      masonry
+                      priority={index < 4}
+                      style={{ order: index }}
+                    />
+                  ) : null,
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="pb-[42px]">
+            <div className="notice flex items-center gap-4 p-6">
               <span className="grid size-14 shrink-0 place-items-center rounded-full bg-ucao-success-soft text-ucao-success">
                 <PackageOpen size={26} />
               </span>
@@ -121,8 +141,8 @@ export function ProductsBrowser({
                 </p>
               </div>
             </div>
-          )}
-        </div>
+          </div>
+        )
       )}
 
       <div className="flex items-center justify-center gap-3 pb-[84px]">
