@@ -2,6 +2,7 @@ import { Footer } from "./footer";
 import { Navbar } from "./navbar";
 import { PhoneRequiredGate } from "./phone-required-gate";
 import { ScrollToTopButton } from "./scroll-to-top-button";
+import { SubscriptionGiftNotice } from "./subscription-gift-notice";
 import { ThemeProvider } from "./theme-provider";
 
 export function PageShell({
@@ -20,6 +21,7 @@ export function PageShell({
       <Footer full={fullFooter} />
       <ScrollToTopButton />
       <PhoneRequiredGate />
+      <SubscriptionGiftNotice />
     </ThemeProvider>
   );
 }
