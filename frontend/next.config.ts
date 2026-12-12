@@ -29,6 +29,10 @@ const nextConfig: NextConfig = {
     staleTimes: { dynamic: 30, static: 300 },
   },
   images: {
+    // L'optimiseur de Vercel (/_next/image) renvoyait l'erreur 402 (quota dépassé) : les nouvelles
+    // photos ne s'affichaient plus. Les images sont désormais servies directement par Supabase Storage
+    // (les photos sont réduites à l'envoi, voir lib/storage.ts).
+    unoptimized: true,
     // Images optimisées : uniquement les fichiers publics de NOTRE projet Supabase
     // (pas n'importe quel *.supabase.co), pour que personne ne fasse passer ses propres
     // fichiers par notre serveur.

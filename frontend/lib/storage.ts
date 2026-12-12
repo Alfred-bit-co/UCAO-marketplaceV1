@@ -28,6 +28,39 @@ function extensionFor(file: File): "jpg" | "png" | "webp" | "avif" {
   return "jpg";
 }
 
+const MAX_DIMENSION = 1280;
+const WEBP_QUALITY = 0.82;
+
+/**
+ * Réduit une photo (1280 px max, WebP) avant l'envoi : les images ne passent plus par l'optimiseur
+ * de Vercel, il faut donc qu'elles soient légères. En cas de doute (navigateur sans WebP, erreur,
+ * fichier déjà plus petit), on garde le fichier d'origine.
+ */
+async function compressImage(file: File): Promise<File> {
+  if (typeof document === "undefined" || typeof createImageBitmap === "undefined") return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const ratio = Math.min(1, MAX_DIMENSION / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * ratio));
+    const height = Math.max(1, Math.round(bitmap.height * ratio));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      bitmap.close();
+      return file;
+    }
+    context.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", WEBP_QUALITY));
+    if (!blob || blob.type !== "image/webp" || blob.size >= file.size) return file;
+    return new File([blob], `${file.name.replace(/\.[^.]+$/, "")}.webp`, { type: "image/webp" });
+  } catch {
+    return file;
+  }
+}
+
 function storageErrorMessage(message: string, bucket: string): string {
   const detail = message.toLowerCase();
   if (detail.includes("bucket not found")) {
@@ -54,11 +87,12 @@ export async function uploadImage(
   } = await supabase.auth.getUser();
   if (!user) return { url: null, error: "Connectez-vous pour envoyer une image." };
 
-  const path = `${folder}/${user.id}/${crypto.randomUUID()}.${extensionFor(file)}`;
+  const prepared = await compressImage(file);
+  const path = `${folder}/${user.id}/${crypto.randomUUID()}.${extensionFor(prepared)}`;
 
   const { error: uploadError } = await supabase.storage
     .from(STORAGE_BUCKET)
-    .upload(path, file, { upsert: true, contentType: file.type });
+    .upload(path, prepared, { upsert: true, contentType: prepared.type });
 
   if (uploadError) {
     console.error("STORAGE ERROR (uploadImage):", uploadError);
